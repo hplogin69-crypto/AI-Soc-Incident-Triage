@@ -264,7 +264,7 @@ if run_triage_btn:
         pdf_bytes = generate_pdf_report(
             flagged_events=flagged_events,
             triage_text=report_text,
-            target_name="JECRC University Admission Portal (Jaipur, India)",
+            target_name="JECRC University Admission Portal",
             generated_by=f"AI Incident Triage ({st.session_state['ai_report_source']})"
         )
         st.session_state["pdf_report_bytes"] = pdf_bytes
