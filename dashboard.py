@@ -7,7 +7,7 @@ Features:
 - Streamlit st.navigation / st.Page multi-page architecture
 - Dark-theme high-contrast SOC styling (#0B0F19 base, #111827 panels, #1F2937 borders)
 - Material Symbols icon font protection & chat-style floating sidebar toggle
-- Clean Gemini-style top application bar with clean university logo and branding
+- Unified single fixed top application bar (Gemini Style) with clean branding
 - JetBrains Mono typography for forensic telemetry, timestamps, IPs, and MITRE IDs
 - Non-blocking st.fragment live telemetry refresh
 - Target Portal Online/Offline health checker (1s timeout)
@@ -35,13 +35,6 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Native Streamlit Upper-Left Logo
-if LOGO_FILE.exists():
-    try:
-        st.logo(str(LOGO_FILE), size="large")
-    except Exception:
-        pass
-
 # Base64 encoded logo for persistent top application bar
 base64_logo_src = ""
 if LOGO_FILE.exists():
@@ -63,11 +56,87 @@ st.markdown("""
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
-    /* Reduce excessive default top blank space */
+    /* Hide default Streamlit Deploy button, decoration line, and toolbar clutter */
+    .stDeployButton,
+    [data-testid="stToolbar"],
+    [data-testid="stDecoration"] {
+        display: none !important;
+    }
+
+    /* Make default Streamlit header bar transparent and non-interfering */
+    header[data-testid="stHeader"] {
+        background-color: transparent !important;
+        pointer-events: none !important;
+        height: 0 !important;
+        padding: 0 !important;
+        z-index: 100 !important;
+    }
+
+    /* Page container breathing room beneath the fixed top navbar */
     div.block-container {
-        padding-top: 1.25rem !important;
+        padding-top: 4.8rem !important;
         padding-bottom: 2rem !important;
         max-width: 96% !important;
+    }
+
+    /* Unified Fixed Top Application Bar (Single Clean Header - Gemini Style) */
+    .soc-top-bar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 48px;
+        background-color: #0E1626;
+        border-bottom: 1px solid #1F2937;
+        z-index: 999980;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-left: 64px;
+        padding-right: 24px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+    }
+
+    .soc-top-bar-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .soc-top-bar-logo {
+        height: 26px;
+        width: 26px;
+        border-radius: 4px;
+        object-fit: cover;
+        border: 1px solid #374151;
+    }
+
+    .soc-top-bar-title {
+        font-size: 1.1rem;
+        font-weight: 700;
+        color: #F9FAFB;
+        letter-spacing: -0.01em;
+        font-family: 'Inter', sans-serif;
+    }
+
+    .soc-top-bar-badge {
+        background: rgba(6, 182, 212, 0.12);
+        color: #38BDF8;
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        border-radius: 12px;
+        font-size: 0.70rem;
+        font-weight: 600;
+        padding: 2px 8px;
+        font-family: 'JetBrains Mono', monospace;
+    }
+
+    .soc-top-bar-right {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 0.80rem;
+        color: #9CA3AF;
+        font-family: 'JetBrains Mono', monospace;
     }
 
     /* CRITICAL FIX: Explicitly protect Google Material Symbols from font-family override */
@@ -110,67 +179,14 @@ st.markdown("""
         border-right: 1px solid #1F2937;
     }
 
-    /* Gemini-style Sleek Top Header Bar */
-    .soc-top-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        background: #111827;
-        border: 1px solid #1F2937;
-        border-radius: 8px;
-        padding: 8px 16px;
-        margin-bottom: 16px;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-    }
-
-    .soc-top-bar-left {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-    }
-
-    .soc-top-bar-logo {
-        height: 28px;
-        width: 28px;
-        border-radius: 6px;
-        object-fit: cover;
-        border: 1px solid #374151;
-    }
-
-    .soc-top-bar-title {
-        font-size: 1.12rem;
-        font-weight: 700;
-        color: #F9FAFB;
-        letter-spacing: -0.01em;
-        font-family: 'Inter', sans-serif;
-    }
-
-    .soc-top-bar-badge {
-        background: rgba(6, 182, 212, 0.12);
-        color: #38BDF8;
-        border: 1px solid rgba(56, 189, 248, 0.3);
-        border-radius: 12px;
-        font-size: 0.72rem;
-        font-weight: 600;
-        padding: 2px 8px;
-        font-family: 'JetBrains Mono', monospace;
-    }
-
-    .soc-top-bar-right {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        font-size: 0.82rem;
-        color: #9CA3AF;
-        font-family: 'JetBrains Mono', monospace;
-    }
-
     /* Modern Chat-Style Floating Sidebar Toggle Button */
     [data-testid="stSidebarCollapsedControl"],
     [data-testid="collapsedControl"] {
-        top: 14px !important;
+        position: fixed !important;
+        top: 8px !important;
         left: 14px !important;
-        z-index: 99999 !important;
+        z-index: 999999 !important;
+        pointer-events: auto !important;
     }
 
     [data-testid="stSidebarCollapsedControl"] button,
@@ -179,8 +195,9 @@ st.markdown("""
         border: 1px solid #374151 !important;
         border-radius: 8px !important;
         color: #38BDF8 !important;
-        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4), 0 0 8px rgba(56, 189, 248, 0.25) !important;
-        padding: 6px 10px !important;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4) !important;
+        padding: 4px 8px !important;
+        height: 32px !important;
         cursor: pointer !important;
         transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
     }
@@ -383,7 +400,7 @@ with st.sidebar:
 
 
 # ==============================================================================
-# Persistent Top Application Bar (Clean logo & branding matching Gemini style)
+# Persistent Unified Top Application Bar (Single Clean Header - Gemini Style)
 # ==============================================================================
 
 logo_html = f'<img src="{base64_logo_src}" class="soc-top-bar-logo" alt="JECRC Logo" />' if base64_logo_src else '🛡️'
