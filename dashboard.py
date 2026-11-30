@@ -6,8 +6,8 @@ Student / Academic Demo Project.
 Features:
 - Streamlit st.navigation / st.Page multi-page architecture
 - Dark-theme high-contrast SOC styling (#0B0F19 base, #111827 panels, #1F2937 borders)
-- Material Symbols icon font protection & chat-style floating sidebar toggle
-- Unified single fixed top application bar (Gemini Style) with clean branding
+- Material Symbols icon font protection & chat-style sidebar toggle
+- In-flow Gemini-style top banner with clean branding and metadata
 - JetBrains Mono typography for forensic telemetry, timestamps, IPs, and MITRE IDs
 - Non-blocking st.fragment live telemetry refresh
 - Target Portal Online/Offline health checker (1s timeout)
@@ -27,21 +27,13 @@ LOG_FILE = Path(__file__).resolve().parent / "logs" / "live_server.log"
 LOGO_FILE = Path(__file__).resolve().parent / "static" / "images" / "jecrc_logo.png"
 TARGET_PORTAL_URL = "http://127.0.0.1:5000/"
 
-# Page Config
+# Page Config: explicitly expanded sidebar
 st.set_page_config(
     page_title="JECRC SOC Console",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded"
 )
-
-# Base64 encoded logo for persistent top application bar
-base64_logo_src = ""
-if LOGO_FILE.exists():
-    try:
-        base64_logo_src = f"data:image/png;base64,{base64.b64encode(LOGO_FILE.read_bytes()).decode('utf-8')}"
-    except Exception:
-        base64_logo_src = ""
 
 # Dark SOC High-Contrast Theme, JetBrains Mono, & Material Symbols Protection
 st.markdown("""
@@ -56,45 +48,36 @@ st.markdown("""
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
-    /* Hide default Streamlit Deploy button, decoration line, and toolbar clutter */
+    /* Hide default Streamlit Deploy button and decoration line */
     .stDeployButton,
-    [data-testid="stToolbar"],
     [data-testid="stDecoration"] {
         display: none !important;
     }
 
-    /* Make default Streamlit header bar transparent and non-interfering */
+    /* Clean Streamlit Header */
     header[data-testid="stHeader"] {
-        background-color: transparent !important;
-        pointer-events: none !important;
-        height: 0 !important;
-        padding: 0 !important;
-        z-index: 100 !important;
+        background-color: #0B0F19 !important;
+        border-bottom: 1px solid #1F2937 !important;
     }
 
-    /* Page container breathing room beneath the fixed top navbar */
+    /* Page content spacing */
     div.block-container {
-        padding-top: 4.8rem !important;
+        padding-top: 1.5rem !important;
         padding-bottom: 2rem !important;
         max-width: 96% !important;
     }
 
-    /* Unified Fixed Top Application Bar (Single Clean Header - Gemini Style) */
+    /* In-Flow Gemini-Style Top Application Bar */
     .soc-top-bar {
-        position: fixed;
-        top: 0;
-        left: 0;
-        right: 0;
-        height: 48px;
-        background-color: #0E1626;
-        border-bottom: 1px solid #1F2937;
-        z-index: 999980;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding-left: 64px;
-        padding-right: 24px;
-        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+        background-color: #111827;
+        border: 1px solid #1F2937;
+        border-radius: 8px;
+        padding: 10px 18px;
+        margin-bottom: 20px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
     }
 
     .soc-top-bar-left {
@@ -139,7 +122,7 @@ st.markdown("""
         font-family: 'JetBrains Mono', monospace;
     }
 
-    /* CRITICAL FIX: Explicitly protect Google Material Symbols from font-family override */
+    /* Material Symbols & Icon Font Protection */
     .material-symbols-rounded,
     .material-symbols-outlined,
     .material-icons,
@@ -175,20 +158,11 @@ st.markdown("""
     }
 
     [data-testid="stSidebar"] {
-        background-color: #0E1626;
-        border-right: 1px solid #1F2937;
+        background-color: #0E1626 !important;
+        border-right: 1px solid #1F2937 !important;
     }
 
-    /* Modern Chat-Style Floating Sidebar Toggle Button */
-    [data-testid="stSidebarCollapsedControl"],
-    [data-testid="collapsedControl"] {
-        position: fixed !important;
-        top: 8px !important;
-        left: 14px !important;
-        z-index: 999999 !important;
-        pointer-events: auto !important;
-    }
-
+    /* Chat-Style Sidebar Toggle Buttons */
     [data-testid="stSidebarCollapsedControl"] button,
     [data-testid="collapsedControl"] button {
         background-color: #111827 !important;
@@ -197,9 +171,8 @@ st.markdown("""
         color: #38BDF8 !important;
         box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4) !important;
         padding: 4px 8px !important;
-        height: 32px !important;
         cursor: pointer !important;
-        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+        transition: all 0.2s ease !important;
     }
 
     [data-testid="stSidebarCollapsedControl"] button:hover,
@@ -207,8 +180,6 @@ st.markdown("""
         background-color: #1F2937 !important;
         border-color: #06B6D4 !important;
         color: #67E8F9 !important;
-        box-shadow: 0 4px 16px rgba(6, 182, 212, 0.4) !important;
-        transform: scale(1.05);
     }
 
     [data-testid="stSidebarCollapseButton"] button {
@@ -336,6 +307,9 @@ def check_portal_health() -> bool:
 # ==============================================================================
 
 with st.sidebar:
+    if LOGO_FILE.exists():
+        st.image(str(LOGO_FILE), use_container_width=True)
+
     st.markdown("## 🛡️ JECRC SOC Console")
     st.caption("Student Demonstration Project & Academic Lab")
 
@@ -400,15 +374,13 @@ with st.sidebar:
 
 
 # ==============================================================================
-# Persistent Unified Top Application Bar (Single Clean Header - Gemini Style)
+# In-Flow Top Application Bar (Clean branding matching Gemini style)
 # ==============================================================================
 
-logo_html = f'<img src="{base64_logo_src}" class="soc-top-bar-logo" alt="JECRC Logo" />' if base64_logo_src else '🛡️'
-
-st.markdown(f"""
+st.markdown("""
 <div class="soc-top-bar">
     <div class="soc-top-bar-left">
-        {logo_html}
+        <span style="font-size: 1.3rem;">🛡️</span>
         <span class="soc-top-bar-title">JECRC SOC Console</span>
         <span class="soc-top-bar-badge">Student Demo Lab</span>
     </div>
