@@ -196,6 +196,24 @@ def analyze_logs(parsed_records: List[Tuple[Dict[str, Any], str]]) -> List[Dict[
         is_blocked = entry.get("blocked", False)
 
         # ----------------------------------------------------------------------
+        # SOAR Active Response: Intercepted & Blocked Requests
+        # ----------------------------------------------------------------------
+        if is_blocked:
+            flagged_events.append({
+                "type": "Blocked Attempt (SOAR Enforced)",
+                "ip": ip,
+                "timestamp": timestamp,
+                "method": method,
+                "endpoint": endpoint,
+                "status": status,
+                "mitre_id": "T1190 / Mitigated",
+                "severity": "Info",
+                "details": f"Blocked IP attempted access to '{endpoint}' (intercepted and dropped with HTTP 403 by SOAR)",
+                "raw_line": raw_line
+            })
+            continue
+
+        # ----------------------------------------------------------------------
         # 1. SQL Injection Check (MITRE T1190)
         # ----------------------------------------------------------------------
         sqli_detected = False

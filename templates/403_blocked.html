@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>403 Forbidden: Blocked by JECRC SOC</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background-color: #0B0F19;
+            color: #F3F4F6;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 24px;
+        }
+        .container {
+            background-color: #111827;
+            border: 1px solid #EF4444;
+            border-radius: 12px;
+            max-width: 600px;
+            width: 100%;
+            padding: 36px;
+            box-shadow: 0 12px 36px rgba(239, 68, 68, 0.25);
+            text-align: center;
+        }
+        .badge {
+            display: inline-block;
+            background-color: #7F1D1D;
+            color: #FECACA;
+            border: 1px solid #EF4444;
+            padding: 4px 14px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            margin-bottom: 20px;
+            font-family: Consolas, monospace;
+        }
+        h1 {
+            font-size: 1.85rem;
+            color: #F87171;
+            margin-bottom: 12px;
+            font-weight: 700;
+        }
+        p {
+            color: #9CA3AF;
+            font-size: 0.95rem;
+            line-height: 1.6;
+            margin-bottom: 24px;
+        }
+        .card-details {
+            background-color: #0E1626;
+            border: 1px solid #1F2937;
+            border-radius: 8px;
+            padding: 18px;
+            text-align: left;
+            font-family: Consolas, "JetBrains Mono", monospace;
+            font-size: 0.85rem;
+            margin-bottom: 24px;
+        }
+        .card-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            border-bottom: 1px dashed #1F2937;
+            padding-bottom: 6px;
+        }
+        .card-row:last-child {
+            margin-bottom: 0;
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+        .label {
+            color: #6B7280;
+        }
+        .val {
+            color: #E5E7EB;
+            font-weight: 600;
+        }
+        .val-danger {
+            color: #EF4444;
+            font-weight: 700;
+        }
+        .footer {
+            font-size: 0.78rem;
+            color: #6B7280;
+            border-top: 1px solid #1F2937;
+            padding-top: 18px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <span class="badge">403 Forbidden • Active Response</span>
+        <h1>Blocked by JECRC SOC</h1>
+        <p>Your IP address has been flagged for anomalous security events and quarantined by the <strong>JECRC SOC Console</strong> (SOAR Active Response Module).</p>
+
+        <div class="card-details">
+            <div class="card-row">
+                <span class="label">Quarantined IP:</span>
+                <span class="val-danger">{{ client_ip }}</span>
+            </div>
+            <div class="card-row">
+                <span class="label">Reason:</span>
+                <span class="val">{{ block_info.reason }}</span>
+            </div>
+            <div class="card-row">
+                <span class="label">Blocked At (UTC):</span>
+                <span class="val">{{ block_info.blocked_at }}</span>
+            </div>
+            <div class="card-row">
+                <span class="label">Enforced By:</span>
+                <span class="val">{{ block_info.blocked_by }}</span>
+            </div>
+            <div class="card-row">
+                <span class="label">Target Portal:</span>
+                <span class="val">JECRC University Admission Portal (Jaipur)</span>
+            </div>
+        </div>
+
+        <div class="footer">
+            Active Security Enforcement • Academic Demonstration Lab • JECRC University
+        </div>
+    </div>
+</body>
+</html>

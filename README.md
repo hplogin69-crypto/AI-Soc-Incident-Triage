@@ -180,3 +180,14 @@ Or run individual scenarios:
 4. **1-Page Executive PDF Report Export**: Clean single-page executive PDF download with color-coded severity badges and remediation checklist.
 5. **Session State Persistence**: Triage reports and generated PDF bytes remain preserved across dashboard reloads.
 6. **Telemetry Management**: Manual refresh, optional 5-second live auto-refresh toggle (auto-disabled during triage), and safe log clearing with confirmation.
+
+---
+
+## ⚠️ Known Limitations & Security Considerations
+
+* **`X-Forwarded-For` Header Trust:** The target Flask portal (`app.py`) inspects the `X-Forwarded-For` HTTP header to determine the client IP address. This design is implemented strictly for **student and academic demonstration purposes**, enabling the local attack simulator script (`attack_simulator.py`) to simulate diverse attacker IPs (e.g., `198.51.100.42`, `203.0.113.88`, `192.0.2.77`, `198.51.100.199`) from a single machine.
+* **Production Deployment Note:** In an enterprise or production environment, trusting untrusted `X-Forwarded-For` headers can allow malicious actors to spoof legitimate IPs to evade detection or trigger denial-of-service by causing benign IPs to be blocked. Production architectures must:
+  1. Strip or sanitize client-supplied `X-Forwarded-For` headers at the reverse proxy (e.g. Nginx, Cloudflare, AWS ALB).
+  2. Enforce active IP blocking at the network edge, cloud Web Application Firewall (WAF), or Linux `iptables`/`nftables` packet filter rather than application-layer middleware.
+* **Atomic Shared State:** Active response blocklists (`logs/blocked_ips.json`) are synchronized between the SOC console and web server using atomic write-and-replace (`os.replace`) to ensure thread-safety and process isolation without requiring external database dependencies.
+

@@ -21,6 +21,7 @@ from flask import (
     abort,
     g
 )
+from soar_utils import is_ip_blocked
 
 # Load environment configuration
 load_dotenv()
@@ -204,8 +205,13 @@ DUMMY_APPLICATIONS = [
 
 @app.before_request
 def initialize_request_telemetry():
-    """Initializes per-request telemetry data container."""
+    """Initializes per-request telemetry data container and enforces SOAR quarantine."""
+    # Skip processing static assets and favicon
+    if request.path.startswith("/static/") or request.path == "/favicon.ico":
+        return None
+
     g.telemetry_inputs = {}
+    g.is_blocked = False
 
     # Capture GET query parameters (e.g. course search)
     if request.args:
@@ -223,6 +229,29 @@ def initialize_request_telemetry():
             if "password" in k_lower or "pass" in k_lower or "secret" in k_lower:
                 continue
             g.telemetry_inputs[k] = str(v)[:200]
+
+    # Determine IP address: priority to X-Forwarded-For (for testing & simulations)
+    x_forwarded_for = request.headers.get("X-Forwarded-For")
+    if x_forwarded_for:
+        client_ip = x_forwarded_for.split(",")[0].strip()
+    else:
+        client_ip = request.remote_addr or "127.0.0.1"
+
+    g.client_ip = client_ip
+
+    # Enforce SOAR Active Response Blocklist
+    blocked, block_info = is_ip_blocked(client_ip)
+    if blocked:
+        g.is_blocked = True
+        return render_template(
+            "403_blocked.html",
+            client_ip=client_ip,
+            block_info=block_info or {
+                "reason": "Flagged for malicious security events",
+                "blocked_at": datetime.now(timezone.utc).isoformat(),
+                "blocked_by": "JECRC SOC Console"
+            }
+        ), 403
 
 
 @app.after_request

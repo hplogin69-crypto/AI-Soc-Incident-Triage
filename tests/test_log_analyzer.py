@@ -86,8 +86,12 @@ def test_unauthorized_probing_detected_and_blocked_requests_excluded():
         )
     ]
     results = analyze_logs(probe_logs)
-    assert len(results) == 2, f"Expected 2 probing events (excluding blocked), got {len(results)}"
-    assert all(r["mitre_id"] == "T1595" for r in results)
+    probing_events = [r for r in results if r["type"] == "Unauthorized Probing / Recon"]
+    blocked_events = [r for r in results if r["type"] == "Blocked Attempt (SOAR Enforced)"]
+    assert len(probing_events) == 2, f"Expected 2 probing events (excluding blocked), got {len(probing_events)}"
+    assert all(r["mitre_id"] == "T1595" for r in probing_events)
+    assert len(blocked_events) == 1, f"Expected 1 blocked attempt info event, got {len(blocked_events)}"
+    assert blocked_events[0]["severity"] == "Info"
 
 
 def test_brute_force_and_possible_account_compromise():
