@@ -6,6 +6,7 @@ Student / Academic Demo Project.
 Features:
 - Streamlit st.navigation / st.Page multi-page architecture
 - Dark-theme high-contrast SOC styling (#0B0F19 base, #111827 panels, #1F2937 borders)
+- Material Symbols icon font protection & chat-style floating sidebar toggle
 - JetBrains Mono typography for forensic telemetry, timestamps, IPs, and MITRE IDs
 - Non-blocking st.fragment live telemetry refresh
 - Target Portal Online/Offline health checker (1s timeout)
@@ -31,13 +32,41 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Dark SOC High-Contrast Theme & JetBrains Mono Font Injection
+# Dark SOC High-Contrast Theme, JetBrains Mono, & Material Symbols Protection
 st.markdown("""
 <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap');
 
-    html, body, [class*="st-"] {
+    /* Base Typography */
+    html, body, .stApp {
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    div, p, label, input, select, textarea {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* CRITICAL FIX: Explicitly protect Google Material Symbols from font-family override */
+    .material-symbols-rounded,
+    .material-symbols-outlined,
+    .material-icons,
+    [data-testid="stIconMaterial"],
+    [data-testid="stSidebarCollapseButton"] span,
+    [data-testid="stSidebarCollapsedControl"] span,
+    [data-testid="collapsedControl"] span {
+        font-family: 'Material Symbols Rounded', 'Material Symbols Outlined', 'Material Icons' !important;
+        font-feature-settings: 'liga' 1 !important;
+        -webkit-font-feature-settings: 'liga' !important;
+        text-rendering: optimizeLegibility !important;
+        font-style: normal !important;
+        font-weight: 400 !important;
+        line-height: 1 !important;
+        letter-spacing: normal !important;
+        text-transform: none !important;
+        display: inline-block !important;
+        white-space: nowrap !important;
+        word-wrap: normal !important;
+        direction: ltr !important;
+        -webkit-font-smoothing: antialiased !important;
     }
 
     /* Monospace for IPs, timestamps, code, metrics, tables, and raw logs */
@@ -54,6 +83,48 @@ st.markdown("""
     [data-testid="stSidebar"] {
         background-color: #0E1626;
         border-right: 1px solid #1F2937;
+    }
+
+    /* Modern Chat-Style Floating Sidebar Toggle Button */
+    [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] {
+        top: 14px !important;
+        left: 14px !important;
+        z-index: 99999 !important;
+    }
+
+    [data-testid="stSidebarCollapsedControl"] button,
+    [data-testid="collapsedControl"] button {
+        background-color: #111827 !important;
+        border: 1px solid #374151 !important;
+        border-radius: 8px !important;
+        color: #38BDF8 !important;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4), 0 0 8px rgba(56, 189, 248, 0.25) !important;
+        padding: 6px 10px !important;
+        cursor: pointer !important;
+        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    }
+
+    [data-testid="stSidebarCollapsedControl"] button:hover,
+    [data-testid="collapsedControl"] button:hover {
+        background-color: #1F2937 !important;
+        border-color: #06B6D4 !important;
+        color: #67E8F9 !important;
+        box-shadow: 0 4px 16px rgba(6, 182, 212, 0.4) !important;
+        transform: scale(1.05);
+    }
+
+    [data-testid="stSidebarCollapseButton"] button {
+        background-color: #111827 !important;
+        border: 1px solid #1F2937 !important;
+        border-radius: 6px !important;
+        color: #9CA3AF !important;
+        transition: all 0.2s ease !important;
+    }
+    [data-testid="stSidebarCollapseButton"] button:hover {
+        background-color: #1F2937 !important;
+        border-color: #374151 !important;
+        color: #F3F4F6 !important;
     }
 
     /* Panel Card Styles */
@@ -145,6 +216,9 @@ if "playbook_progress" not in st.session_state:
 
 if "selected_incident" not in st.session_state:
     st.session_state["selected_incident"] = None
+
+if "shift_notes" not in st.session_state:
+    st.session_state["shift_notes"] = ""
 
 
 # ==============================================================================
@@ -239,5 +313,38 @@ threat_monitor_page = st.Page(
     default=True
 )
 
-pg = st.navigation([threat_monitor_page])
+active_response_page = st.Page(
+    "modules/active_response.py",
+    title="Active Response (SOAR)",
+    icon="⚡"
+)
+
+incident_workspace_page = st.Page(
+    "modules/incident_workspace.py",
+    title="AI Incident Triage",
+    icon="🤖"
+)
+
+playbooks_page = st.Page(
+    "modules/playbooks.py",
+    title="Incident Playbooks",
+    icon="📋"
+)
+
+geo_threat_page = st.Page(
+    "modules/geo_threat_map.py",
+    title="Geo Threat Map",
+    icon="🌐"
+)
+
+analyst_tools_page = st.Page(
+    "modules/analyst_tools.py",
+    title="Analyst Tools",
+    icon="🔬"
+)
+
+pg = st.navigation({
+    "Operations": [threat_monitor_page, active_response_page, incident_workspace_page],
+    "Playbooks & Intelligence": [playbooks_page, geo_threat_page, analyst_tools_page]
+})
 pg.run()
