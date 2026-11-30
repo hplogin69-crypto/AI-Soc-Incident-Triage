@@ -4,3 +4,4 @@ google-genai>=0.1.1
 fpdf2>=2.7.9
 python-dotenv>=1.0.1
 requests>=2.31.0
+plotly>=5.20.0

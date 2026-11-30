@@ -1,7 +1,8 @@
-# AI-Driven Incident Triage & Root Cause Analysis (RCA) System
-### JECRC University (Jaipur, Rajasthan, India) - SOC Incident Response Platform
+# JECRC SOC Console
+### AI-Driven Incident Triage & Root Cause Analysis (RCA) System
+**[Student / Academic Demonstration Project]**
 
-A beginner-friendly cybersecurity project featuring a realistic target web application (JECRC University Admission Portal), an automated attack simulator, a rule-based detection engine with MITRE ATT&CK mapping, an AI-powered incident triage engine using Google Gemini, and a real-time Security Operations Center (SOC) dashboard.
+A modular Security Operations Center (SOC) Console and threat response platform built for **JECRC University (Jaipur, Rajasthan, India)**. Features a live target admission portal, an adversarial attack traffic simulator, automated MITRE ATT&CK detection rules, dark-theme Plotly telemetry analytics, Google Gemini 3.5 Flash incident triage with untrusted data isolation, and 1-page executive PDF forensic reports.
 
 ---
 
