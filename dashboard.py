@@ -112,6 +112,7 @@ brute_force_count = sum(1 for e in flagged_events if "Brute Force" in e.get("typ
 sqli_count = sum(1 for e in flagged_events if "SQL Injection" in e.get("type", ""))
 xss_count = sum(1 for e in flagged_events if "Cross-Site Scripting" in e.get("type", ""))
 probing_count = sum(1 for e in flagged_events if "Probing" in e.get("type", ""))
+compromise_count = sum(1 for e in flagged_events if "Account Compromise" in e.get("type", ""))
 
 
 # ==============================================================================
@@ -185,16 +186,28 @@ st.caption(f"JECRC University Security Operations Center (Jaipur, India) • Tel
 
 # Active Threat Alert Banner
 if total_flagged > 0:
+    threat_parts = []
+    if compromise_count:
+        threat_parts.append(f"{compromise_count} Compromise (T1078)")
+    if brute_force_count:
+        threat_parts.append(f"{brute_force_count} Brute Force (T1110)")
+    if sqli_count:
+        threat_parts.append(f"{sqli_count} SQLi (T1190)")
+    if xss_count:
+        threat_parts.append(f"{xss_count} XSS (T1190)")
+    if probing_count:
+        threat_parts.append(f"{probing_count} Probing (T1595)")
+
     st.error(
         f"🚨 **ACTIVE SECURITY ALERT:** {total_flagged} hostile security event(s) flagged! "
-        f"Observed: {brute_force_count} Brute Force (T1110) | {sqli_count} SQLi (T1190) | {xss_count} XSS (T1190) | {probing_count} Probing (T1595). "
+        f"Observed: {' | '.join(threat_parts)}. "
         "Click 'Run AI Incident Triage' below to perform automated forensic root cause analysis."
     )
 elif total_requests > 0:
     st.success("🟢 **ALL SYSTEMS SECURE:** Normal telemetry traffic observed. No active cyber threats detected.")
 
 # Metrics Row
-col1, col2, col3, col4, col5, col6 = st.columns(6)
+col1, col2, col3, col4, col5, col6, col7 = st.columns(7)
 
 with col1:
     st.metric(label="Total Requests", value=total_requests)
@@ -203,16 +216,19 @@ with col2:
     st.metric(label="Flagged Incidents", value=total_flagged, delta=f"{total_flagged} alerts" if total_flagged else "0 alerts", delta_color="inverse")
 
 with col3:
-    st.metric(label="Brute Force (T1110)", value=brute_force_count)
+    st.metric(label="Compromise (T1078)", value=compromise_count)
 
 with col4:
-    st.metric(label="SQL Injection (T1190)", value=sqli_count)
+    st.metric(label="Brute Force (T1110)", value=brute_force_count)
 
 with col5:
-    st.metric(label="XSS Injections (T1190)", value=xss_count)
+    st.metric(label="SQLi (T1190)", value=sqli_count)
 
 with col6:
-    st.metric(label="Probing / Recon (T1595)", value=probing_count)
+    st.metric(label="XSS (T1190)", value=xss_count)
+
+with col7:
+    st.metric(label="Probing (T1595)", value=probing_count)
 
 st.markdown("<br>", unsafe_allow_html=True)
 

@@ -230,7 +230,13 @@ def write_telemetry_log(response):
     """
     Appends a structured JSON Line to logs/live_server.log for every incoming request.
     Extracts origin IP with X-Forwarded-For support to allow simulator tests.
+    Skips static assets (/static/) and /favicon.ico.
+    Includes 'blocked' boolean field (default False).
     """
+    # Skip logging static assets and favicon noise
+    if request.path.startswith("/static/") or request.path == "/favicon.ico":
+        return response
+
     try:
         # Determine IP address: priority to X-Forwarded-For (for testing & simulations)
         x_forwarded_for = request.headers.get("X-Forwarded-For")
@@ -241,6 +247,7 @@ def write_telemetry_log(response):
 
         # Telemetry inputs collected during request execution
         inputs_data = getattr(g, "telemetry_inputs", {})
+        is_blocked = getattr(g, "is_blocked", False)
 
         log_record = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -248,7 +255,8 @@ def write_telemetry_log(response):
             "method": request.method,
             "endpoint": request.path,
             "status": response.status_code,
-            "inputs": inputs_data
+            "inputs": inputs_data,
+            "blocked": is_blocked
         }
 
         # Thread-safe atomic append using json.dumps for proper escaping

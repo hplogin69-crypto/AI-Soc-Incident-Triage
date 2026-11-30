@@ -104,6 +104,7 @@ def generate_fallback_triage_report(flagged_events: List[Dict[str, Any]], error_
         notice_box = f"> [!NOTE]\n> **Rule-Based Triage Mode Active**: {error_reason}\n\n"
 
     report = f"""{notice_box}# Incident Triage & Root Cause Analysis (RCA) Report
+**Target: JECRC University Admission Portal**
 *Generated on {now_str} | Telemetry Scope: {len(flagged_events)} flagged security events*
 
 ---
@@ -187,7 +188,8 @@ def run_ai_triage(flagged_events: List[Dict[str, Any]]) -> Tuple[str, bool, str]
             )
         log_content_block = "\n".join(log_payload_lines)
 
-        user_prompt = f"""Please analyze the following {len(capped_events)} flagged security incident log lines extracted from our college admission web application:
+        user_prompt = f"""Target: JECRC University Admission Portal
+Please analyze the following {len(capped_events)} flagged security incident log lines extracted from the JECRC University Admission Portal:
 
 ```text
 {log_content_block}

@@ -50,6 +50,19 @@ def sanitize_text(text: str) -> str:
     return text.encode("latin-1", "replace").decode("latin-1")
 
 
+def truncate_at_word(text: str, max_chars: int) -> str:
+    """
+    Truncates text cleanly at word boundaries with '...' so text never cuts off mid-word.
+    """
+    if not text or len(text) <= max_chars:
+        return text
+    # Split on space before max_chars
+    truncated = text[:max_chars].rsplit(" ", 1)[0]
+    if not truncated:
+        truncated = text[:max_chars]
+    return truncated.rstrip(",.;:- ") + "..."
+
+
 class SinglePageReportPDF(FPDF):
     """Custom FPDF class optimized for a clean 1-page executive briefing."""
 
@@ -64,7 +77,7 @@ class SinglePageReportPDF(FPDF):
 def generate_pdf_report(
     flagged_events: List[Dict[str, Any]],
     triage_text: str,
-    target_name: str = "JECRC University Admission Portal (Jaipur, India)",
+    target_name: str = "JECRC University Admission Portal",
     generated_by: str = "AI Incident Triage & RCA System"
 ) -> bytes:
     """
@@ -176,16 +189,16 @@ def generate_pdf_report(
     pdf.set_text_color(11, 27, 61)
     pdf.cell(0, 5, "Observed Attack Vectors & MITRE ATT&CK Framework Mapping", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
-    # Table Header
+    # Table Header (186mm total: 20 + 42 + 26 + 28 + 70)
     pdf.set_y(table_y + 5.5)
     pdf.set_fill_color(11, 27, 61)
     pdf.set_text_color(255, 255, 255)
     pdf.set_font("Helvetica", "B", 7.5)
-    pdf.cell(24, 5, " Technique", fill=True)
-    pdf.cell(50, 5, "Classification", fill=True)
-    pdf.cell(30, 5, "Target Endpoints", fill=True)
-    pdf.cell(32, 5, "Attacker IP", fill=True)
-    pdf.cell(50, 5, "Detected Payload Evidence", fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.cell(20, 5, " Technique", fill=True)
+    pdf.cell(42, 5, "Classification", fill=True)
+    pdf.cell(26, 5, "Target", fill=True)
+    pdf.cell(28, 5, "Attacker IP", fill=True)
+    pdf.cell(70, 5, "Detected Payload Evidence", fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
 
     # Table Rows (Top 4 distinct event categories)
     pdf.set_font("Helvetica", "", 7)
@@ -201,17 +214,17 @@ def generate_pdf_report(
     row_count = 0
     for t_name, sample in list(grouped.items())[:4]:
         pdf.set_fill_color(255, 255, 255) if row_count % 2 == 0 else pdf.set_fill_color(248, 249, 250)
-        mitre = sanitize_text(sample.get("mitre_id", "N/A"))
-        c_name = sanitize_text(t_name)[:28]
-        ep = sanitize_text(sample.get("endpoint", "N/A"))[:18]
-        ip = sanitize_text(sample.get("ip", "N/A"))[:18]
-        detail = sanitize_text(sample.get("details", "N/A"))[:34]
+        mitre = truncate_at_word(sanitize_text(sample.get("mitre_id", "N/A")), 14)
+        c_name = truncate_at_word(sanitize_text(t_name), 26)
+        ep = truncate_at_word(sanitize_text(sample.get("endpoint", "N/A")), 16)
+        ip = truncate_at_word(sanitize_text(sample.get("ip", "N/A")), 18)
+        detail = truncate_at_word(sanitize_text(sample.get("details", "N/A")), 52)
 
-        pdf.cell(24, 4.5, f" {mitre}", fill=True, border="B")
-        pdf.cell(50, 4.5, f" {c_name}", fill=True, border="B")
-        pdf.cell(30, 4.5, f" {ep}", fill=True, border="B")
-        pdf.cell(32, 4.5, f" {ip}", fill=True, border="B")
-        pdf.cell(50, 4.5, f" {detail}", fill=True, border="B", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.cell(20, 4.5, f" {mitre}", fill=True, border="B")
+        pdf.cell(42, 4.5, f" {c_name}", fill=True, border="B")
+        pdf.cell(26, 4.5, f" {ep}", fill=True, border="B")
+        pdf.cell(28, 4.5, f" {ip}", fill=True, border="B")
+        pdf.cell(70, 4.5, f" {detail}", fill=True, border="B", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         row_count += 1
 
     # --------------------------------------------------------------------------
