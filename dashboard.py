@@ -7,6 +7,7 @@ Features:
 - Streamlit st.navigation / st.Page multi-page architecture
 - Dark-theme high-contrast SOC styling (#0B0F19 base, #111827 panels, #1F2937 borders)
 - Material Symbols icon font protection & chat-style floating sidebar toggle
+- Clean Gemini-style top application bar with clean university logo and branding
 - JetBrains Mono typography for forensic telemetry, timestamps, IPs, and MITRE IDs
 - Non-blocking st.fragment live telemetry refresh
 - Target Portal Online/Offline health checker (1s timeout)
@@ -14,6 +15,7 @@ Features:
 
 import os
 import time
+import base64
 from pathlib import Path
 import requests
 import streamlit as st
@@ -22,6 +24,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 LOG_FILE = Path(__file__).resolve().parent / "logs" / "live_server.log"
+LOGO_FILE = Path(__file__).resolve().parent / "static" / "images" / "jecrc_logo.png"
 TARGET_PORTAL_URL = "http://127.0.0.1:5000/"
 
 # Page Config
@@ -31,6 +34,21 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+# Native Streamlit Upper-Left Logo
+if LOGO_FILE.exists():
+    try:
+        st.logo(str(LOGO_FILE), size="large")
+    except Exception:
+        pass
+
+# Base64 encoded logo for persistent top application bar
+base64_logo_src = ""
+if LOGO_FILE.exists():
+    try:
+        base64_logo_src = f"data:image/png;base64,{base64.b64encode(LOGO_FILE.read_bytes()).decode('utf-8')}"
+    except Exception:
+        base64_logo_src = ""
 
 # Dark SOC High-Contrast Theme, JetBrains Mono, & Material Symbols Protection
 st.markdown("""
@@ -43,6 +61,13 @@ st.markdown("""
     }
     div, p, label, input, select, textarea {
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* Reduce excessive default top blank space */
+    div.block-container {
+        padding-top: 1.25rem !important;
+        padding-bottom: 2rem !important;
+        max-width: 96% !important;
     }
 
     /* CRITICAL FIX: Explicitly protect Google Material Symbols from font-family override */
@@ -83,6 +108,61 @@ st.markdown("""
     [data-testid="stSidebar"] {
         background-color: #0E1626;
         border-right: 1px solid #1F2937;
+    }
+
+    /* Gemini-style Sleek Top Header Bar */
+    .soc-top-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: #111827;
+        border: 1px solid #1F2937;
+        border-radius: 8px;
+        padding: 8px 16px;
+        margin-bottom: 16px;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    }
+
+    .soc-top-bar-left {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .soc-top-bar-logo {
+        height: 28px;
+        width: 28px;
+        border-radius: 6px;
+        object-fit: cover;
+        border: 1px solid #374151;
+    }
+
+    .soc-top-bar-title {
+        font-size: 1.12rem;
+        font-weight: 700;
+        color: #F9FAFB;
+        letter-spacing: -0.01em;
+        font-family: 'Inter', sans-serif;
+    }
+
+    .soc-top-bar-badge {
+        background: rgba(6, 182, 212, 0.12);
+        color: #38BDF8;
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        border-radius: 12px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        padding: 2px 8px;
+        font-family: 'JetBrains Mono', monospace;
+    }
+
+    .soc-top-bar-right {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-size: 0.82rem;
+        color: #9CA3AF;
+        font-family: 'JetBrains Mono', monospace;
     }
 
     /* Modern Chat-Style Floating Sidebar Toggle Button */
@@ -300,6 +380,28 @@ with st.sidebar:
 
     st.divider()
     st.caption("JECRC SOC Console v2.0 • Academic Build")
+
+
+# ==============================================================================
+# Persistent Top Application Bar (Clean logo & branding matching Gemini style)
+# ==============================================================================
+
+logo_html = f'<img src="{base64_logo_src}" class="soc-top-bar-logo" alt="JECRC Logo" />' if base64_logo_src else '🛡️'
+
+st.markdown(f"""
+<div class="soc-top-bar">
+    <div class="soc-top-bar-left">
+        {logo_html}
+        <span class="soc-top-bar-title">JECRC SOC Console</span>
+        <span class="soc-top-bar-badge">Student Demo Lab</span>
+    </div>
+    <div class="soc-top-bar-right">
+        <span>📍 Jaipur, India</span>
+        <span>•</span>
+        <span>Target: JECRC Admission Portal</span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
 
 # ==============================================================================
