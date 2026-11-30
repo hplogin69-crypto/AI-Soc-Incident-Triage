@@ -142,9 +142,19 @@ python app.py
 #### Terminal 2: Start Streamlit SOC Dashboard (Port 8501)
 ```powershell
 .\venv\Scripts\Activate.ps1
-streamlit run dashboard.py
+streamlit run dashboard.py --server.address 127.0.0.1
 ```
-👉 Open your browser to: **http://localhost:8501**
+👉 Open your browser to: **http://127.0.0.1:8501**
+
+### 🔒 Run Locally & Security Binding
+
+For strict local security isolation, always execute:
+```powershell
+streamlit run dashboard.py --server.address 127.0.0.1
+```
+
+> [!CAUTION]
+> **Localhost Binding Security Notice:** The JECRC SOC Console is designed as an internal administrative workstation and academic lab tool. It currently does not feature user authentication or role-based access control. Consequently, **it must never be exposed beyond localhost (`127.0.0.1`)** or bound to `0.0.0.0` on untrusted, shared, or public networks. Exposing the console externally could allow unauthorized individuals to execute active response IP quarantines or manipulate forensic telemetry.
 
 ---
 

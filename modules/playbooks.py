@@ -13,6 +13,7 @@ Playbooks Included:
 7. Daily SOC Shift Checklist & Handover Notes Export
 """
 
+import html
 import streamlit as st
 from datetime import datetime, timezone
 
@@ -221,7 +222,9 @@ with tab_playbooks:
         st.markdown(f"**MITRE ATT&CK Mapping:** `{pb_info['mitre']}`")
     with col_meta2:
         badge_class = "badge-crit" if pb_info["severity"] == "CRITICAL" else ("badge-high" if pb_info["severity"] == "HIGH" else "badge-med")
-        st.markdown(f"<div style='text-align:right;'><span class='{badge_class}'>SEVERITY: {pb_info['severity']}</span></div>", unsafe_allow_html=True)
+        escaped_sev = html.escape(str(pb_info['severity']))
+        escaped_cls = html.escape(badge_class)
+        st.markdown(f"<div style='text-align:right;'><span class='{escaped_cls}'>SEVERITY: {escaped_sev}</span></div>", unsafe_allow_html=True)
 
     st.markdown("---")
 

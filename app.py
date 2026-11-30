@@ -27,7 +27,10 @@ from soar_utils import is_ip_blocked
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = os.getenv("FLASK_SECRET_KEY", "jecrc_university_jaipur_secret_key_2026")
+flask_secret = os.getenv("FLASK_SECRET_KEY")
+if not flask_secret:
+    raise RuntimeError("FLASK_SECRET_KEY environment variable is required in .env")
+app.secret_key = flask_secret
 
 # Telemetry log configuration
 LOG_DIR = Path(__file__).resolve().parent / "logs"

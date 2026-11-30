@@ -1,5 +1,6 @@
 # Python
 __pycache__/
+.pytest_cache/
 *.py[cod]
 *$py.class
 *.so
@@ -17,6 +18,9 @@ venv.bak/
 logs/
 blocked_ips.json
 *.log
+
+# Local scratch directory
+scratch/
 
 # Operating System files
 .DS_Store
