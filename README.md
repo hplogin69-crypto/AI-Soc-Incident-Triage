@@ -1,0 +1,181 @@
+# AI-Driven Incident Triage & Root Cause Analysis (RCA) System
+### JECRC University (Jaipur, Rajasthan, India) - SOC Incident Response Platform
+
+A beginner-friendly cybersecurity project featuring a realistic target web application (JECRC University Admission Portal), an automated attack simulator, a rule-based detection engine with MITRE ATT&CK mapping, an AI-powered incident triage engine using Google Gemini, and a real-time Security Operations Center (SOC) dashboard.
+
+---
+
+## 🌟 System Architecture
+
+```mermaid
+flowchart TD
+    subgraph TrafficSource ["Adversary & User Traffic"]
+        Sim["Attack Simulator<br/>(attack_simulator.py)"]
+        User["Legitimate Student Traffic"]
+    end
+
+    subgraph WebPortal ["Target Web Application (Port 5000)"]
+        Flask["JECRC University Portal<br/>(app.py - Jaipur, India)"]
+    end
+
+    subgraph TelemetryStore ["Shared Live Telemetry"]
+        LogFile[("live_server.log<br/>JSON Lines Format")]
+    end
+
+    subgraph DetectionEngine ["Detection & Analysis Core"]
+        Analyzer["Rule-Based Threat Analyzer<br/>(log_analyzer.py)"]
+        MITRE["MITRE ATT&CK Mapping<br/>(T1110, T1190, T1595)"]
+        Analyzer --> MITRE
+    end
+
+    subgraph AIService ["AI Triage & Forensics"]
+        Gemini["Google Gemini 3.5 Flash<br/>(ai_triage.py)"]
+        PDFGen["1-Page Executive PDF Export<br/>(report_generator.py)"]
+    end
+
+    subgraph SOCDashboard ["SOC Dashboard (Port 8501)"]
+        Streamlit["Security Operations Dashboard<br/>(dashboard.py)"]
+    end
+
+    Sim -->|HTTP Requests with Spoofed IPs| Flask
+    User -->|Benign HTTP Requests| Flask
+    Flask -->|Append JSON Lines| LogFile
+    LogFile -->|Real-Time Ingestion| Analyzer
+    Analyzer -->|Structured Threats| Streamlit
+    Streamlit -->|Flagged Events (Cap 200)| Gemini
+    Gemini -->|Root Cause Analysis & Triage| Streamlit
+    Streamlit -->|Generate PDF Report| PDFGen
+```
+
+---
+
+## 📁 Project Structure
+
+```
+.
+├── app.py                     # Target Flask web app (JECRC University Portal, Port 5000)
+├── dashboard.py               # Streamlit SOC Dashboard (Port 8501)
+├── log_analyzer.py            # Rule-based threat detection with MITRE ATT&CK mappings
+├── ai_triage.py               # Google Gemini triage & Root Cause Analysis integration
+├── report_generator.py        # 1-page incident PDF report generator using fpdf2
+├── attack_simulator.py        # CLI script to simulate legitimate & malicious traffic
+├── requirements.txt           # Python package dependencies
+├── .env                       # Environment variables (API keys, secrets)
+├── .gitignore                 # Excludes .env, venv/, and log files
+├── README.md                  # System documentation & setup guide
+│
+├── logs/
+│   └── live_server.log        # Real-time JSON Lines telemetry stream
+│
+├── templates/
+│   ├── base.html              # JECRC University master layout (Deep Navy / Academic Gold theme)
+│   ├── index.html             # Landing page with hero, placement stats in INR (₹), academic cards
+│   ├── apply.html             # Admission form & confirmation screen
+│   ├── courses.html           # Academic catalog with search filter (?q=)
+│   ├── login.html             # Staff portal login (admin / password123)
+│   ├── admin.html             # Protected admission reviewer dashboard
+│   ├── 403.html               # Styled 403 Forbidden security error page
+│   └── 404.html               # Styled 404 Not Found error page
+│
+└── static/
+    ├── css/
+    │   └── style.css          # Design system stylesheet
+    ├── images/
+    │   └── jecrc_logo.png     # Official JECRC University Logo asset
+    └── js/
+        └── main.js            # Client-side UI enhancements
+```
+
+---
+
+## 🛡️ Threat Detection & MITRE ATT&CK Mappings
+
+| Threat Category | Target Endpoint | Detection Method | MITRE ATT&CK ID |
+|---|---|---|---|
+| **Brute Force** | `/login` | Tracking failed logins ($\ge 3$) by IP | **T1110** |
+| **SQL Injection (SQLi)** | `/courses`, `/apply` | Regex matching (`' OR 1=1`, `UNION SELECT`, `--`) across input parameters | **T1190** |
+| **Cross-Site Scripting (XSS)** | `/apply` | Regex matching (`<script>`, `onerror=`, `javascript:`, `<svg/onload>`) across form inputs | **T1190** |
+| **Unauthorized Probing** | `/admin`, `/.env`, `/wp-admin`, `/config` | HTTP 403/404 responses on restricted endpoints | **T1595** |
+
+---
+
+## ⚙️ Quick Start Guide (Windows)
+
+### Step 1: Activate Virtual Environment
+Open a PowerShell terminal in the project directory:
+
+```powershell
+# Activate the existing virtual environment
+.\venv\Scripts\Activate.ps1
+```
+
+*(If script execution is disabled in PowerShell, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first).*
+
+---
+
+### Step 2: Configure Gemini API Key
+Open `.env` in any text editor and paste your Gemini API key:
+
+```env
+GEMINI_API_KEY=your_actual_gemini_api_key_here
+GEMINI_MODEL=gemini-2.5-flash
+FLASK_SECRET_KEY=change_me
+```
+
+> **Note**: If you don't have a Gemini API key yet, the system automatically falls back to an **intelligent rule-based triage report generator**, so demos and testing work seamlessly offline!
+
+---
+
+### Step 3: Launch Both Applications
+
+You can run both servers in separate PowerShell terminals:
+
+#### Terminal 1: Start Target Admission Portal (Port 5000)
+```powershell
+.\venv\Scripts\Activate.ps1
+python app.py
+```
+👉 Open your browser to: **http://127.0.0.1:5000**
+- Test credentials: Username: `admin`, Password: `password123`
+
+#### Terminal 2: Start Streamlit SOC Dashboard (Port 8501)
+```powershell
+.\venv\Scripts\Activate.ps1
+streamlit run dashboard.py
+```
+👉 Open your browser to: **http://localhost:8501**
+
+---
+
+### Step 4: Run the Attack Simulator (Demo Traffic)
+
+Open a third terminal to dispatch traffic:
+
+```powershell
+.\venv\Scripts\Activate.ps1
+
+# Run the complete demonstration traffic suite:
+python attack_simulator.py --all
+```
+
+Or run individual scenarios:
+- `python attack_simulator.py --normal` : Benign student browsing
+- `python attack_simulator.py --bruteforce` : Credential stuffing attack (T1110)
+- `python attack_simulator.py --sqli` : SQL injection probes (T1190)
+- `python attack_simulator.py --xss` : Cross-site scripting injection (T1190)
+- `python attack_simulator.py --probe` : Unauthorized path probing (T1595)
+
+---
+
+## 🖥️ SOC Dashboard Features
+
+1. **Executive Metric Cards**: Real-time counter of total requests, flagged alerts, and breakdown per attack vector.
+2. **Flagged Security Events Table**: Filter by origin IP or attack classification with full evidence snippets and MITRE ATT&CK technique IDs.
+3. **Automated AI Incident Triage**: Sends flagged telemetry lines to Gemini 2.5 Flash with strict untrusted data isolation prompts to generate:
+   - Incident Type & Severity Rating (Low, Medium, High, Critical)
+   - Attacker IP Profile & Timeline
+   - Plain-English Root Cause Analysis (RCA)
+   - Step-by-Step Remediation Plan
+4. **1-Page Executive PDF Report Export**: Clean single-page executive PDF download with color-coded severity badges and remediation checklist.
+5. **Session State Persistence**: Triage reports and generated PDF bytes remain preserved across dashboard reloads.
+6. **Telemetry Management**: Manual refresh, optional 5-second live auto-refresh toggle (auto-disabled during triage), and safe log clearing with confirmation.

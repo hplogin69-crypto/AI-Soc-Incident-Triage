@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block title %}404 Not Found | JECRC University, Jaipur{% endblock %}
+
+{% block content %}
+<section class="section">
+    <div class="container">
+        <div class="error-page-container">
+            <div class="error-code" style="color: var(--color-primary);">404</div>
+            <h1 class="error-title">Page or Resource Not Found</h1>
+            <p style="color: var(--color-text-muted); margin-bottom: 2rem;">
+                The requested URL or resource endpoint does not exist within the JECRC University portal or has been relocated.
+            </p>
+            <div style="display: flex; gap: 1rem; justify-content: center;">
+                <a href="{{ url_for('courses') }}" class="btn btn-navy">Search Degree Catalog</a>
+                <a href="{{ url_for('index') }}" class="btn btn-secondary" style="color: var(--color-primary); border-color: var(--color-border);">Return to Home</a>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

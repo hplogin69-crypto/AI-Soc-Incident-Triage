@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}Faculty & Staff Login | JECRC University, Jaipur{% endblock %}
+
+{% block content %}
+<section class="section">
+    <div class="container">
+        <div class="section-header">
+            <span class="section-tag">Campus Authentication</span>
+            <h1 class="section-title">Faculty & Staff Portal</h1>
+            <p class="section-subtitle">
+                Access restricted admissions dossiers, academic evaluations, and administrative records at JECRC University, Jaipur.
+            </p>
+        </div>
+
+        <div class="form-card" style="max-width: 480px;">
+            <div style="text-align: center; margin-bottom: 1.5rem;">
+                <div style="width: 50px; height: 50px; background: var(--color-bg-base); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 0.75rem; border: 1px solid var(--color-border);">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--color-primary)" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                </div>
+                <h3 style="font-size: 1.25rem; color: var(--color-primary);">Sign In to Staff Account</h3>
+                <p style="font-size: 0.85rem; color: var(--color-text-muted); margin-bottom: 0;">Authorized campus personnel only</p>
+            </div>
+
+            <!-- Demo helper badge -->
+            <div style="background-color: var(--color-accent-light); border: 1px dashed var(--color-accent); border-radius: var(--radius-sm); padding: 0.65rem 0.85rem; margin-bottom: 1.25rem; font-size: 0.82rem; color: var(--color-primary-dark);">
+                <strong>Demo Credentials:</strong><br>
+                Username: <code>admin</code> &nbsp;|&nbsp; Password: <code>password123</code>
+            </div>
+
+            <form action="{{ url_for('login') }}" method="POST">
+                <div class="form-group">
+                    <label for="username" class="form-label">Username or Employee ID</label>
+                    <input type="text" id="username" name="username" class="form-control" placeholder="e.g. admin" required autofocus autocomplete="username">
+                </div>
+
+                <div class="form-group">
+                    <label for="password" class="form-label">Password</label>
+                    <input type="password" id="password" name="password" class="form-control" placeholder="&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;" required autocomplete="current-password">
+                </div>
+
+                <button type="submit" class="btn btn-navy btn-block" style="padding: 0.8rem; font-size: 0.95rem;">
+                    <span>Authenticate</span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                </button>
+            </form>
+
+            <div style="margin-top: 1.5rem; text-align: center; border-top: 1px solid var(--color-border); padding-top: 1rem; font-size: 0.8rem; color: var(--color-text-light);">
+                Need assistance with portal credentials? Contact the <a href="mailto:it-support@jecrcu.edu.in">JU IT Helpdesk</a>.
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

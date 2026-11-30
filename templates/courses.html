@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}Academic Degree Programs | JECRC University, Jaipur{% endblock %}
+
+{% block content %}
+<section class="section">
+    <div class="container">
+        <div class="section-header">
+            <span class="section-tag">Academic Catalog</span>
+            <h1 class="section-title">Explore Academic Programs</h1>
+            <p class="section-subtitle">
+                Search across our specialized B.Tech, M.Tech, and computing programs in software systems, AI, and cybersecurity at JECRC University, Jaipur.
+            </p>
+        </div>
+
+        <!-- Search Bar -->
+        <div class="search-container">
+            <form action="{{ url_for('courses') }}" method="GET" class="search-form">
+                <input 
+                    type="text" 
+                    name="q" 
+                    class="form-control" 
+                    placeholder="Search by program, e.g. 'Cybersecurity', 'Cloud', 'Data Science'..." 
+                    value="{{ query|default('') }}"
+                    autocomplete="off"
+                >
+                <button type="submit" class="btn btn-primary">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    <span>Search</span>
+                </button>
+                {% if query %}
+                    <a href="{{ url_for('courses') }}" class="btn btn-secondary" style="color: var(--color-primary); border-color: var(--color-border);">Clear</a>
+                {% endif %}
+            </form>
+            {% if query %}
+                <p style="margin-top: 0.75rem; font-size: 0.9rem; color: var(--color-text-muted);">
+                    Showing results matching: <strong>{{ query }}</strong> ({{ courses|length }} found)
+                </p>
+            {% endif %}
+        </div>
+
+        <!-- Courses Grid -->
+        {% if courses %}
+            <div class="cards-grid">
+                {% for course in courses %}
+                    <div class="course-card">
+                        <img src="{{ course.image }}" alt="{{ course.title }}" class="course-image">
+                        <div class="course-body">
+                            <div class="course-meta">
+                                <span>{{ course.degree_type }}</span>
+                                <span>{{ course.duration }}</span>
+                            </div>
+                            <h3 class="course-title">{{ course.title }}</h3>
+                            <p class="course-desc">{{ course.description }}</p>
+                            <div class="course-footer">
+                                <span class="course-duration">{{ course.credits }} Credits &bull; {{ course.department }}</span>
+                                <a href="{{ url_for('apply') }}?course={{ course.title|urlencode }}" class="course-link">
+                                    Apply &rarr;
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div style="text-align: center; padding: 3rem 1rem; background: var(--color-bg-surface); border-radius: var(--radius-md); border: 1px dashed var(--color-border); max-width: 600px; margin: 0 auto;">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--color-text-light)" stroke-width="1.5" style="margin-bottom: 1rem;"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                <h3 style="color: var(--color-primary);">No matching programs found</h3>
+                <p style="color: var(--color-text-muted);">We couldn't find any courses matching your search query. Try broadening your terms or reset the search.</p>
+                <a href="{{ url_for('courses') }}" class="btn btn-navy" style="margin-top: 1rem;">View All Programs</a>
+            </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

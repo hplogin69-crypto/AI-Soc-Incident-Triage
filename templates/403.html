@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}403 Forbidden | Access Denied | JECRC University, Jaipur{% endblock %}
+
+{% block content %}
+<section class="section">
+    <div class="container">
+        <div class="error-page-container">
+            <div class="error-code">403</div>
+            <h1 class="error-title">Access Denied &bull; Authorization Required</h1>
+            <p style="color: var(--color-text-muted); margin-bottom: 1.5rem;">
+                You do not possess the necessary faculty or administrative session privileges to access this protected academic resource at JECRC University, Jaipur.
+            </p>
+            <div style="background-color: var(--color-danger-bg); border: 1px solid #FECACA; padding: 0.85rem; border-radius: var(--radius-sm); margin-bottom: 2rem; font-size: 0.85rem; color: var(--color-danger); text-align: left;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: text-bottom; margin-right: 4px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                <strong>Security Incident Notice:</strong> This unauthorized access attempt has been logged to the central JECRC SOC telemetry stream with your originating IP address.
+            </div>
+            <div style="display: flex; gap: 1rem; justify-content: center;">
+                <a href="{{ url_for('login') }}" class="btn btn-navy">Authenticate with Faculty Credentials</a>
+                <a href="{{ url_for('index') }}" class="btn btn-secondary" style="color: var(--color-primary); border-color: var(--color-border);">Return to Home</a>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

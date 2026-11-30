@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}Admissions Review Panel | JECRC University, Jaipur{% endblock %}
+
+{% block content %}
+<section class="section">
+    <div class="container">
+        <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
+            <div>
+                <span class="section-tag">JECRC University &bull; Admissions Committee</span>
+                <h1 class="section-title" style="margin-bottom: 0.25rem;">Candidate Dossier Review</h1>
+                <p class="section-subtitle" style="margin-bottom: 0;">Logged in as: <strong>{{ session.get('username', 'admin') }}</strong> (Authorized Evaluator)</p>
+            </div>
+            <div style="display: flex; gap: 0.75rem;">
+                <a href="{{ url_for('logout') }}" class="btn btn-secondary" style="color: var(--color-primary); border-color: var(--color-border); padding: 0.55rem 1rem;">
+                    Sign Out
+                </a>
+            </div>
+        </div>
+
+        <!-- Summary Stats for Admin -->
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem;">
+            <div style="background: var(--color-bg-surface); padding: 1.25rem; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+                <div style="font-size: 0.8rem; color: var(--color-text-muted); text-transform: uppercase;">Active Dossiers</div>
+                <div style="font-size: 1.75rem; font-weight: 700; color: var(--color-primary);">{{ applications|length }}</div>
+            </div>
+            <div style="background: var(--color-bg-surface); padding: 1.25rem; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+                <div style="font-size: 0.8rem; color: var(--color-text-muted); text-transform: uppercase;">Pending Decisions</div>
+                <div style="font-size: 1.75rem; font-weight: 700; color: var(--color-accent);">3</div>
+            </div>
+            <div style="background: var(--color-bg-surface); padding: 1.25rem; border-radius: var(--radius-sm); border: 1px solid var(--color-border);">
+                <div style="font-size: 0.8rem; color: var(--color-text-muted); text-transform: uppercase;">Admitted & Fee Paid</div>
+                <div style="font-size: 1.75rem; font-weight: 700; color: var(--color-success);">2</div>
+            </div>
+        </div>
+
+        <!-- Candidate Applications Table -->
+        <div class="table-responsive">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Dossier ID</th>
+                        <th>Applicant</th>
+                        <th>Target Degree / Branch</th>
+                        <th>Submission Date</th>
+                        <th>Evaluation Status</th>
+                        <th>Board / Percentile</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for app in applications %}
+                    <tr>
+                        <td style="font-family: monospace; font-weight: 600;">{{ app.id }}</td>
+                        <td>
+                            <strong>{{ app.name }}</strong><br>
+                            <span style="font-size: 0.8rem; color: var(--color-text-light);">{{ app.email }}</span>
+                        </td>
+                        <td>{{ app.course }}</td>
+                        <td style="color: var(--color-text-muted);">{{ app.date }}</td>
+                        <td>
+                            {% if app.status == 'Admitted' %}
+                                <span class="badge badge-admitted">Admitted</span>
+                            {% elif app.status == 'Under Review' %}
+                                <span class="badge badge-pending">Under Review</span>
+                            {% else %}
+                                <span class="badge badge-reviewed">Shortlisted</span>
+                            {% endif %}
+                        </td>
+                        <td><strong>{{ app.gpa }}</strong></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+{% endblock %}
