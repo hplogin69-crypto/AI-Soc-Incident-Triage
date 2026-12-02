@@ -21,7 +21,7 @@ from flask import (
     abort,
     g
 )
-from soar_utils import is_ip_blocked
+from blocklist import get_block_info as is_ip_blocked
 
 # Load environment configuration
 load_dotenv()
@@ -234,9 +234,10 @@ def initialize_request_telemetry():
             g.telemetry_inputs[k] = str(v)[:200]
 
     # Determine IP address: priority to X-Forwarded-For (for testing & simulations)
-    x_forwarded_for = request.headers.get("X-Forwarded-For")
+    x_forwarded_for = (request.headers.get("X-Forwarded-For") or "").strip()
     if x_forwarded_for:
-        client_ip = x_forwarded_for.split(",")[0].strip()
+        forwarded_first = x_forwarded_for.split(",")[0].strip()
+        client_ip = forwarded_first or (request.remote_addr or "127.0.0.1")
     else:
         client_ip = request.remote_addr or "127.0.0.1"
 
@@ -270,12 +271,14 @@ def write_telemetry_log(response):
         return response
 
     try:
-        # Determine IP address: priority to X-Forwarded-For (for testing & simulations)
-        x_forwarded_for = request.headers.get("X-Forwarded-For")
-        if x_forwarded_for:
-            client_ip = x_forwarded_for.split(",")[0].strip()
-        else:
-            client_ip = request.remote_addr or "127.0.0.1"
+        # Reuse client_ip resolved in before_request when available
+        client_ip = getattr(g, "client_ip", None)
+        if not client_ip:
+            x_forwarded_for = (request.headers.get("X-Forwarded-For") or "").strip()
+            if x_forwarded_for:
+                client_ip = x_forwarded_for.split(",")[0].strip() or (request.remote_addr or "127.0.0.1")
+            else:
+                client_ip = request.remote_addr or "127.0.0.1"
 
         # Telemetry inputs collected during request execution
         inputs_data = getattr(g, "telemetry_inputs", {})
