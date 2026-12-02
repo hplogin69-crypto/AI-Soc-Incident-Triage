@@ -1,0 +1,12 @@
+<div id="clear-logs-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clear-modal-title">
+  <div class="modal-box">
+    <h3 id="clear-modal-title">Confirm Clear Telemetry Logs</h3>
+    <p>This will permanently truncate <span class="mono">logs/live_server.log</span> via the FastAPI Engine API. Active IP quarantine rules are preserved.</p>
+    <p id="clear-modal-status" class="kpi-meta"></p>
+    <div class="modal-actions">
+      <button type="button" id="btn-cancel-clear" class="btn btn-secondary btn-sm">Cancel</button>
+      <button type="button" id="btn-confirm-clear" class="btn btn-danger btn-sm">Clear Logs</button>
+    </div>
+  </div>
+</div>
+<script src="/js/console.js" defer></script>

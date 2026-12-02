@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include("partials/head", { pageTitle: "JECRC SOC Console — Overview", csrfToken }) %>
+</head>
+<body>
+  <header class="top-nav">
+    <div class="top-nav-inner">
+      <a href="/" class="brand-lockup">
+        <span class="brand-icon">[S]</span>
+        <span>JECRC SOC Console</span>
+        <span class="badge-pill badge-demo">Student Demo Lab</span>
+      </a>
+
+      <nav class="top-nav-links" aria-label="Primary Sections">
+        <a href="#overview">Overview</a>
+        <a href="#system-health">System Health</a>
+        <a href="#modules">Modules</a>
+        <a href="#workflow">Workflow</a>
+      </nav>
+
+      <div class="top-nav-actions">
+        <span class="badge-pill">
+          <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
+          <span id="nav-portal-label">Portal: <%= vm.portalLabel %></span>
+        </span>
+        <a href="/live-monitor" class="btn btn-lime btn-sm">Launch Live Monitor &rarr;</a>
+      </div>
+    </div>
+
+    <div class="control-toolbar">
+      <div class="toolbar-group">
+        <a href="/" class="btn btn-secondary btn-sm">Home</a>
+        <a href="/live-monitor" class="btn btn-secondary btn-sm">Live Monitor</a>
+        <a href="/triage" class="btn btn-secondary btn-sm">AI Triage</a>
+        <a href="/incidents" class="btn btn-secondary btn-sm">Incidents</a>
+        <a href="/playbooks" class="btn btn-secondary btn-sm">Playbooks</a>
+        <a href="/osint" class="btn btn-secondary btn-sm">OSINT</a>
+      </div>
+      <div class="toolbar-group">
+        <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
+        <label class="toggle-label">
+          <input type="checkbox" id="toggle-auto-refresh" />
+          <span>Auto-Refresh (5s)</span>
+        </label>
+        <button type="button" id="btn-open-clear-modal" class="btn btn-danger btn-sm">Clear Logs</button>
+        <span id="refresh-feedback" class="kpi-meta mono"></span>
+        <form method="POST" action="/logout">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+          <button type="submit" class="btn btn-secondary btn-sm">Logout (<%= currentUser %>)</button>
+        </form>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-shell">
+    <div id="engine-offline-banner" class="alert-banner alert-offline <%= vm.engineOnline ? 'hidden' : '' %>" role="status">
+      <span id="engine-offline-text"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></span>
+      <span class="mono">Run uvicorn engine_api:app --host 127.0.0.1 --port 8000</span>
+    </div>
+
+    <!-- Section 01: Hero -->
+    <section id="overview" class="hero-box reveal">
+      <div class="hero-eyebrow">
+        <span class="badge-pill badge-lime">
+          <span class="status-dot online"></span>
+          <span>COMMAND OVERVIEW</span>
+        </span>
+      </div>
+
+      <h1 class="hero-title">
+        JECRC SOC Console <span class="accent">Incident Triage &amp; RCA</span>
+      </h1>
+
+      <p class="hero-subtitle">
+        Student Demo Lab — Real-Time Threat Detection, AI-Driven Root Cause Analysis, and Automated SOAR Containment.
+      </p>
+
+      <div class="hero-cta-row">
+        <a href="/live-monitor" class="btn btn-lime">Open Live Threat Monitor</a>
+        <a href="/triage" class="btn btn-secondary">Run AI Incident Triage</a>
+      </div>
+
+      <div class="hero-chips">
+        <div class="hero-chip">
+          <div class="hero-chip-label">Monitored Target</div>
+          <div class="hero-chip-val"><%= vm.portalUrl %></div>
+        </div>
+        <div class="hero-chip">
+          <div class="hero-chip-label">AI Engine</div>
+          <div id="hero-ai-engine" class="hero-chip-val"><%= vm.aiEngineLabel %></div>
+        </div>
+        <div class="hero-chip">
+          <div class="hero-chip-label">Active Defense</div>
+          <div id="hero-active-defense" class="hero-chip-val"><%= vm.activeDefenseLabel %></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Status Strip -->
+    <section class="status-strip reveal" aria-label="Live Console Status Strip">
+      <div class="strip-item">
+        <span class="strip-label">Portal Status</span>
+        <span class="strip-val">
+          <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
+          <span id="strip-portal-label"><%= vm.portalLabel %></span>
+        </span>
+      </div>
+      <div class="strip-item">
+        <span class="strip-label">Last Detection Time</span>
+        <span id="strip-last-detection" class="strip-val mono"><%= vm.lastDetectionTime %></span>
+      </div>
+      <div class="strip-item">
+        <span class="strip-label">Flagged Count</span>
+        <span id="strip-flagged-count" class="strip-val mono"><%= vm.flaggedCount %></span>
+      </div>
+      <div class="strip-item">
+        <span class="strip-label">Blocked IP Count</span>
+        <span id="strip-blocked-count" class="strip-val mono"><%= vm.blockedCount %></span>
+      </div>
+    </section>
+
+    <!-- Section 02: System Health & Posture (max 4 KPI cards + Needs Attention) -->
+    <section id="system-health" class="soc-section reveal">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">02 &mdash; POSTURE</div>
+          <h2 class="section-title">Live System Health &amp; Posture</h2>
+        </div>
+        <p class="section-desc">
+          Real telemetry snapshot from the target admission portal and Python detection engine.
+        </p>
+      </div>
+
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <div class="kpi-label">Target Portal Status</div>
+          <div id="kpi-portal-label" class="kpi-value"><%= vm.portalLabel %></div>
+          <div id="kpi-portal-checked" class="kpi-meta mono">Last check: <%= vm.portalCheckedAt %></div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">Current Threat Level</div>
+          <div class="kpi-value">
+            <span id="kpi-threat-badge" class="sev-badge <%= vm.threatLevel.badgeClass %>"><%= vm.threatLevel.label %></span>
+          </div>
+          <div id="kpi-threat-meta" class="kpi-meta mono">
+            <%= vm.flaggedCount %> flagged events &bull; <%= vm.uniqueAttackers %> unique attacker IPs
+          </div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">Blocked Malicious IPs</div>
+          <div id="kpi-blocked-count" class="kpi-value mono"><%= vm.blockedCount %></div>
+          <div id="kpi-dropped-meta" class="kpi-meta mono"><%= vm.droppedCount %> blocked requests logged</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-label">Last AI Triage Run</div>
+          <div id="kpi-last-triage" class="kpi-value"><%= vm.lastTriageRun %></div>
+          <div id="kpi-triage-engine" class="kpi-meta">Engine: <%= vm.aiEngineLabel %></div>
+        </article>
+      </div>
+
+      <div class="attention-card">
+        <div class="attention-head">
+          <h3>Needs Attention</h3>
+          <span class="kpi-meta">Top 3 most severe recent flagged events</span>
+        </div>
+        <div id="needs-attention-list" class="attention-list">
+          <% if (!vm.engineOnline) { %>
+          <div class="empty-state"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></div>
+          <% } else if (vm.needsAttention.length === 0) { %>
+          <div class="empty-state">No flagged security events yet. System telemetry is normal.</div>
+          <% } else { %>
+            <% vm.needsAttention.forEach(function (ev) { %>
+            <div class="attention-row">
+              <span class="sev-badge <%= ev.badgeClass %>"><%= ev.severity %></span>
+              <span class="attention-ip mono"><%= ev.ip %></span>
+              <span class="attention-type"><%= ev.type %></span>
+              <span class="attention-ts mono"><%= ev.timestamp %></span>
+            </div>
+            <% }); %>
+          <% } %>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 03: SOC Module Launchpad -->
+    <section id="modules" class="soc-section reveal">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">03 &mdash; WORKSPACES</div>
+          <h2 class="section-title">SOC Module Launchpad</h2>
+        </div>
+        <p class="section-desc">
+          Available console modules planned in phased rollout; placeholders marked Coming soon.
+        </p>
+      </div>
+
+      <div class="module-grid">
+        <% vm.modules.forEach(function (mod) { %>
+        <a href="<%= mod.href %>" class="module-card">
+          <div>
+            <div class="module-top">
+              <span class="module-tag"><%= mod.tag %></span>
+              <span class="badge-pill"><%= mod.status %></span>
+            </div>
+            <h3 class="module-title"><%= mod.name %></h3>
+            <p class="module-desc"><%= mod.description %></p>
+          </div>
+          <div class="kpi-meta mono">Open workspace &rarr;</div>
+        </a>
+        <% }); %>
+      </div>
+    </section>
+
+    <!-- Section 04: Workflow Pipeline -->
+    <section id="workflow" class="soc-section reveal">
+      <div class="section-header">
+        <div>
+          <div class="section-kicker">04 &mdash; PIPELINE</div>
+          <h2 class="section-title">How It Works</h2>
+        </div>
+        <p class="section-desc">
+          End-to-end automated telemetry pipeline from request capture to executive briefing.
+        </p>
+      </div>
+
+      <div class="pipeline-strip">
+        <% vm.pipelineSteps.forEach(function (step) { %>
+        <article class="pipeline-step">
+          <div class="pipeline-num"><%= step.num %></div>
+          <div class="pipeline-title"><%= step.title %></div>
+          <div class="pipeline-detail"><%= step.detail %></div>
+        </article>
+        <% }); %>
+      </div>
+    </section>
+  </main>
+
+  <%- include("partials/clear-modal") %>
+</body>
+</html>

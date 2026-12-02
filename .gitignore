@@ -13,6 +13,11 @@ venv.bak/
 
 # Environment variables & secrets
 .env
+console/.env
+
+# Node.js
+node_modules/
+console/node_modules/
 
 # Telemetry logs & active response state
 logs/

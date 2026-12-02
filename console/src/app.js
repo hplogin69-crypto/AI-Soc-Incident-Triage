@@ -1,0 +1,294 @@
+/**
+ * JECRC SOC Console Express application factory (console/src/app.js).
+ * Security highlights:
+ * - Strict helmet CSP (self-hosted fonts/CSS/JS only; no inline scripts/styles)
+ * - express-session (httpOnly, sameSite=strict)
+ * - csrf-csrf Double Submit Cookie protection on all state-changing requests
+ * - Rate-limited login with bcryptjs comparison & generic error messages
+ * - Server-to-server engine calls only; browser never touches :8000 or sees keys
+ */
+
+const crypto = require("node:crypto");
+const path = require("node:path");
+const bcrypt = require("bcryptjs");
+const cookieParser = require("cookie-parser");
+const { doubleCsrf } = require("csrf-csrf");
+const express = require("express");
+const rateLimit = require("express-rate-limit");
+const session = require("express-session");
+const helmet = require("helmet");
+
+const { buildDashboardViewModel, MODULES } = require("./posture");
+
+// Precomputed dummy hash to keep failed username checks constant-work against timing leaks
+const DUMMY_BCRYPT_HASH = bcrypt.hashSync("dummy-timing-guard-value", 10);
+
+function timingSafeUserEqual(inputUser, expectedUser) {
+  const a = Buffer.from(String(inputUser || ""), "utf8");
+  const b = Buffer.from(String(expectedUser || ""), "utf8");
+  if (a.length !== b.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
+
+function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
+  const app = express();
+  const rootDir = path.resolve(__dirname, "..");
+
+  app.set("trust proxy", false);
+  app.set("view engine", "ejs");
+  app.set("views", path.join(rootDir, "views"));
+
+  // Strict security headers & Content-Security-Policy (no inline scripts/styles, no external CDN)
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'"],
+          fontSrc: ["'self'"],
+          imgSrc: ["'self'", "data:"],
+          connectSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+        },
+      },
+    })
+  );
+
+  app.use(express.static(path.join(rootDir, "public")));
+  app.use(express.urlencoded({ extended: false }));
+  app.use(express.json({ limit: "64kb" }));
+  app.use(cookieParser(config.sessionSecret));
+
+  app.use(
+    session({
+      name: "jecrc_soc.sid",
+      secret: config.sessionSecret,
+      resave: false,
+      saveUninitialized: false,
+      cookie: {
+        httpOnly: true,
+        sameSite: "strict",
+        secure: false, // Console binds strictly to localhost http://127.0.0.1:3000
+        maxAge: 8 * 60 * 60 * 1000,
+      },
+    })
+  );
+
+  const { invalidCsrfTokenError, generateCsrfToken, doubleCsrfProtection } = doubleCsrf({
+    getSecret: () => config.sessionSecret,
+    getSessionIdentifier: (req) => req.sessionID || "",
+    cookieName: "jecrc_soc.csrf",
+    cookieOptions: {
+      sameSite: "strict",
+      path: "/",
+      secure: false,
+      httpOnly: true,
+    },
+    getCsrfTokenFromRequest: (req) =>
+      req.headers["x-csrf-token"] || (req.body && req.body._csrf),
+  });
+
+  // Expose CSRF token safely to every rendered page
+  app.use((req, res, next) => {
+    res.locals.currentUser = req.session && req.session.user ? req.session.user.username : null;
+    res.locals.currentPath = req.path;
+    next();
+  });
+
+  const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: loginRateLimitMax,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => {
+      req.session.csrfInit = true;
+      const csrfToken = generateCsrfToken(req, res);
+      res.status(429).render("login", {
+        csrfToken,
+        errorMessage: "Too many login attempts. Please wait and try again later.",
+      });
+    },
+  });
+
+  function requireAuth(req, res, next) {
+    if (req.session && req.session.user) {
+      return next();
+    }
+    if (req.path.startsWith("/console-api/")) {
+      return res.status(401).json({ error: "Authentication required." });
+    }
+    return res.redirect("/login");
+  }
+
+  // ==========================================================================
+  // Authentication Routes
+  // ==========================================================================
+
+  app.get("/login", (req, res) => {
+    if (req.session && req.session.user) {
+      return res.redirect("/");
+    }
+    // Persist pre-auth session so CSRF session identifier stays consistent on POST /login
+    req.session.csrfInit = true;
+    const csrfToken = generateCsrfToken(req, res);
+    return res.render("login", {
+      csrfToken,
+      errorMessage: null,
+    });
+  });
+
+  app.post("/login", loginLimiter, doubleCsrfProtection, async (req, res, next) => {
+    try {
+      const username = String((req.body && req.body.username) || "").trim();
+      const password = String((req.body && req.body.password) || "");
+
+      const userMatches = timingSafeUserEqual(username, config.consoleUser);
+      const hashToCheck = userMatches ? config.consolePasswordHash : DUMMY_BCRYPT_HASH;
+      const passwordMatches = await bcrypt.compare(password, hashToCheck);
+
+      if (!userMatches || !passwordMatches) {
+        req.session.csrfInit = true;
+        const csrfToken = generateCsrfToken(req, res, { overwrite: true });
+        return res.status(401).render("login", {
+          csrfToken,
+          errorMessage: "Invalid username or password.",
+        });
+      }
+
+      return req.session.regenerate((regenErr) => {
+        if (regenErr) {
+          return next(regenErr);
+        }
+        req.session.user = { username: config.consoleUser };
+        return res.redirect(303, "/");
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  app.post("/logout", requireAuth, doubleCsrfProtection, (req, res, next) => {
+    req.session.destroy((err) => {
+      if (err) {
+        return next(err);
+      }
+      res.clearCookie("jecrc_soc.sid");
+      res.clearCookie("jecrc_soc.csrf");
+      return res.redirect(303, "/login");
+    });
+  });
+
+  // ==========================================================================
+  // Protected Console Pages
+  // ==========================================================================
+
+  app.get("/", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchHomeSnapshot();
+    const viewModel = buildDashboardViewModel(snapshot);
+    const csrfToken = generateCsrfToken(req, res, { overwrite: true });
+
+    res.render("home", {
+      csrfToken,
+      vm: viewModel,
+    });
+  });
+
+  const placeholderDescriptions = {
+    "/live-monitor": {
+      title: "Live Threat Monitor",
+      subtitle: "Real-time JSONL telemetry stream, threat distribution, and event filtering.",
+      plannedPhase: "Phase M3",
+    },
+    "/triage": {
+      title: "AI Incident Triage",
+      subtitle: "Gemini AI root cause analysis, fallback diagnostics, and 1-page PDF report export.",
+      plannedPhase: "Phase M4",
+    },
+    "/incidents": {
+      title: "Incidents & Active Response",
+      subtitle: "SOAR IP quarantine management and incident workflow.",
+      plannedPhase: "Phase M5",
+    },
+    "/playbooks": {
+      title: "SOC Playbooks",
+      subtitle: "Interactive MITRE ATT&CK standard operating procedures and shift handover checklists.",
+      plannedPhase: "Phase M6",
+    },
+    "/osint": {
+      title: "OSINT Threat Intel",
+      subtitle: "Origin IP lookups and defensive threat intelligence enrichment.",
+      plannedPhase: "Phase M6",
+    },
+  };
+
+  for (const [routePath, meta] of Object.entries(placeholderDescriptions)) {
+    app.get(routePath, requireAuth, async (req, res) => {
+      const snapshot = await engineClient.fetchHomeSnapshot();
+      const viewModel = buildDashboardViewModel(snapshot);
+      const csrfToken = generateCsrfToken(req, res, { overwrite: true });
+
+      res.render("module-placeholder", {
+        csrfToken,
+        vm: viewModel,
+        pageMeta: meta,
+        navModules: MODULES,
+      });
+    });
+  }
+
+  // ==========================================================================
+  // Authenticated Browser-to-Express API (for Refresh / Auto-Refresh / Clear Logs)
+  // ==========================================================================
+
+  app.get("/console-api/home-data", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchHomeSnapshot();
+    const viewModel = buildDashboardViewModel(snapshot);
+    res.json(viewModel);
+  });
+
+  app.post("/console-api/clear-logs", requireAuth, doubleCsrfProtection, async (req, res) => {
+    try {
+      const result = await engineClient.clearLogs();
+      return res.json({ ok: true, message: result.message || "Telemetry logs cleared." });
+    } catch (err) {
+      return res.status(502).json({
+        ok: false,
+        error: "Unable to clear logs: Engine API unreachable or refused request.",
+      });
+    }
+  });
+
+  // ==========================================================================
+  // Error Handlers (CSRF + Generic)
+  // ==========================================================================
+
+  app.use((err, req, res, next) => {
+    if (err === invalidCsrfTokenError || err.code === "EBADCSRFTOKEN") {
+      if (req.path.startsWith("/console-api/")) {
+        return res.status(403).json({ error: "Invalid or missing CSRF token." });
+      }
+      return res.status(403).send("403 Forbidden: Invalid or missing CSRF token.");
+    }
+    return next(err);
+  });
+
+  app.use((err, req, res, _next) => {
+    console.error("[console] Unhandled error:", err.message);
+    if (req.path.startsWith("/console-api/")) {
+      return res.status(500).json({ error: "Internal server error." });
+    }
+    return res.status(500).send("500 Internal Server Error.");
+  });
+
+  return app;
+}
+
+module.exports = {
+  createApp,
+};

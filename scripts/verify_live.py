@@ -6,12 +6,16 @@ the Streamlit dashboard loads, and terminates all started processes cleanly.
 Does not print, log, or expose .env values or API keys.
 """
 
+import http.cookiejar
 import json
 import os
+import re
+import secrets
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dotenv import load_dotenv
 
@@ -130,6 +134,94 @@ def main():
             with urllib.request.urlopen("http://127.0.0.1:8000/docs", timeout=3) as docs_resp:
                 print(f"Engine API /docs: HTTP {docs_resp.status}")
                 assert docs_resp.status == 200
+
+            print("--- 5B. Verifying Node.js Console (127.0.0.1:3000) ---")
+            summary_req = urllib.request.Request(
+                "http://127.0.0.1:8000/api/summary",
+                headers={"X-API-Key": engine_key},
+            )
+            with urllib.request.urlopen(summary_req, timeout=3) as sresp:
+                engine_summary = json.loads(sresp.read().decode("utf-8"))
+
+            eph_pass = secrets.token_urlsafe(16)
+            hash_res = subprocess.run(
+                [
+                    "node",
+                    "-e",
+                    "const b=require('./console/node_modules/bcryptjs'); process.stdout.write(b.hashSync(process.env.EPH_PW, 8));",
+                ],
+                env={**os.environ, "EPH_PW": eph_pass},
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            )
+            console_env = {
+                **os.environ,
+                "ENGINE_URL": "http://127.0.0.1:8000",
+                "ENGINE_API_KEY": engine_key,
+                "SESSION_SECRET": secrets.token_hex(32),
+                "CONSOLE_USER": "verify_admin",
+                "CONSOLE_PASSWORD_HASH": hash_res.stdout.strip(),
+                "CONSOLE_PORT": "3000",
+            }
+            console_proc = subprocess.Popen(
+                ["node", "server.js"],
+                cwd=os.path.join(os.getcwd(), "console"),
+                env=console_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                time.sleep(2)
+                jar = http.cookiejar.CookieJar()
+                opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+
+                with opener.open("http://127.0.0.1:3000/login", timeout=3) as lresp:
+                    login_html = lresp.read().decode("utf-8")
+                    assert lresp.status == 200
+                csrf_match = re.search(r'name="_csrf"\s+value="([^"]+)"', login_html)
+                assert csrf_match, "Missing CSRF token on /login page"
+
+                form_data = urllib.parse.urlencode(
+                    {
+                        "_csrf": csrf_match.group(1),
+                        "username": "verify_admin",
+                        "password": eph_pass,
+                    }
+                ).encode("utf-8")
+                login_post = urllib.request.Request(
+                    "http://127.0.0.1:3000/login",
+                    data=form_data,
+                    method="POST",
+                )
+                with opener.open(login_post, timeout=3) as hresp:
+                    home_html = hresp.read().decode("utf-8")
+                    assert hresp.status == 200
+                    assert "JECRC SOC Console" in home_html
+                    assert "Student Demo Lab" in home_html
+
+                with opener.open("http://127.0.0.1:3000/console-api/home-data", timeout=3) as dresp:
+                    home_data = json.loads(dresp.read().decode("utf-8"))
+                    assert home_data["engineOnline"] is True
+                    assert home_data["portalOnline"] is True
+                    assert home_data["flaggedCount"] == engine_summary["flagged_count"]
+                    assert home_data["blockedCount"] == engine_summary["blocked_count"]
+                    print(
+                        f"Node Console Home verified: portalOnline={home_data['portalOnline']}, "
+                        f"flaggedCount={home_data['flaggedCount']}, blockedCount={home_data['blockedCount']}"
+                    )
+
+                with opener.open("http://127.0.0.1:3000/live-monitor", timeout=3) as mresp:
+                    assert mresp.status == 200
+                    assert "Coming soon" in mresp.read().decode("utf-8")
+            finally:
+                console_proc.terminate()
+                try:
+                    console_proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    console_proc.kill()
+                print("Node Console process terminated cleanly.")
         finally:
             engine_proc.terminate()
             try:

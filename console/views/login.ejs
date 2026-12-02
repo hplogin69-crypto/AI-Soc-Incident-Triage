@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include("partials/head", { pageTitle: "Sign In — JECRC SOC Console", csrfToken }) %>
+</head>
+<body>
+  <main class="login-wrap">
+    <section class="login-card">
+      <div class="brand-lockup">
+        <span class="brand-icon">[S]</span>
+        <span>JECRC SOC Console</span>
+      </div>
+      <p class="kpi-meta">
+        <span class="badge-pill badge-demo">Student Demo Lab</span>
+      </p>
+
+      <% if (errorMessage) { %>
+      <div class="alert-banner alert-offline" role="alert">
+        <span><%= errorMessage %></span>
+      </div>
+      <% } %>
+
+      <form method="POST" action="/login">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+        <div class="form-field">
+          <label for="username">Username</label>
+          <input id="username" name="username" type="text" autocomplete="username" required />
+        </div>
+        <div class="form-field">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="btn btn-lime full-width">Sign In to Console</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
