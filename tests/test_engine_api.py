@@ -1,0 +1,258 @@
+"""
+Unit and API tests for engine_api.py (tests/test_engine_api.py).
+Uses FastAPI TestClient against isolated tmp_path files without touching live logs or keys.
+"""
+
+import json
+import pytest
+from fastapi.testclient import TestClient
+
+import blocklist
+import engine_api
+
+
+TEST_API_KEY = "test-engine-api-key-0123456789abcdef0123456789abcdef"
+
+
+@pytest.fixture
+def isolated_engine(tmp_path, monkeypatch):
+    """Configures engine_api + blocklist to use isolated temporary files and a test API key."""
+    log_file = tmp_path / "live_server.log"
+    block_file = tmp_path / "blocked_ips.json"
+
+    monkeypatch.setenv("ENGINE_API_KEY", TEST_API_KEY)
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setattr(engine_api, "LOG_FILE", log_file)
+    monkeypatch.setattr(blocklist, "BLOCKED_IPS_FILE", block_file)
+
+    sample_lines = [
+        json.dumps({
+            "timestamp": "2026-12-01T10:00:00+00:00",
+            "ip": "203.0.113.88",
+            "method": "GET",
+            "endpoint": "/courses",
+            "status": 200,
+            "inputs": {"query": "' OR 1=1 --"},
+            "blocked": False,
+        }),
+        "{THIS IS CORRUPT NON-JSON LOG LINE",
+        json.dumps({
+            "timestamp": "2026-12-01T10:01:00+00:00",
+            "ip": "198.51.100.199",
+            "method": "GET",
+            "endpoint": "/.env",
+            "status": 404,
+            "inputs": {},
+            "blocked": False,
+        }),
+        json.dumps({
+            "timestamp": "2026-12-01T10:02:00+00:00",
+            "ip": "192.0.2.77",
+            "method": "POST",
+            "endpoint": "/apply",
+            "status": 200,
+            "inputs": {"message": "<script>alert(1)</script>"},
+            "blocked": False,
+        }),
+    ]
+    log_file.write_text("\n".join(sample_lines) + "\n", encoding="utf-8")
+
+    with TestClient(engine_api.app) as client:
+        yield client, log_file, block_file
+
+
+def auth_headers(key: str = TEST_API_KEY) -> dict:
+    return {"X-API-Key": key}
+
+
+def test_startup_fails_when_engine_api_key_missing(monkeypatch):
+    # Ensure missing, empty, or placeholder ENGINE_API_KEY fails clearly without spawning a server
+    monkeypatch.setattr(engine_api, "load_dotenv", lambda *args, **kwargs: False)
+
+    monkeypatch.delenv("ENGINE_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="ENGINE_API_KEY"):
+        engine_api.get_configured_api_key()
+
+    monkeypatch.setenv("ENGINE_API_KEY", "   ")
+    with pytest.raises(RuntimeError, match="ENGINE_API_KEY"):
+        engine_api.get_configured_api_key()
+
+    monkeypatch.setenv("ENGINE_API_KEY", "replace-with-random-64-char-hex-engine-api-key")
+    with pytest.raises(RuntimeError, match="ENGINE_API_KEY"):
+        engine_api.get_configured_api_key()
+
+
+def test_api_routes_reject_missing_or_wrong_key(isolated_engine):
+    client, _, _ = isolated_engine
+    endpoints = [
+        ("GET", "/api/health"),
+        ("GET", "/api/portal-status"),
+        ("GET", "/api/logs"),
+        ("GET", "/api/summary"),
+        ("GET", "/api/flagged"),
+        ("GET", "/api/blocklist"),
+        ("POST", "/api/blocklist"),
+        ("DELETE", "/api/blocklist/198.51.100.10"),
+        ("POST", "/api/triage"),
+        ("POST", "/api/report/pdf"),
+        ("DELETE", "/api/logs?confirm=true"),
+    ]
+    for method, path in endpoints:
+        r_missing = client.request(method, path)
+        assert r_missing.status_code == 401, f"{method} {path} should require X-API-Key"
+
+        r_wrong = client.request(method, path, headers=auth_headers("wrong-key"))
+        assert r_wrong.status_code == 401, f"{method} {path} should reject wrong X-API-Key"
+
+
+def test_cors_is_disabled_and_docs_accessible(isolated_engine):
+    client, _, _ = isolated_engine
+    resp = client.get("/api/health", headers={**auth_headers(), "Origin": "https://evil.example"})
+    assert resp.status_code == 200
+    assert "access-control-allow-origin" not in {k.lower() for k in resp.headers.keys()}
+
+    docs_resp = client.get("/docs")
+    assert docs_resp.status_code == 200
+
+
+def test_health_and_portal_status(isolated_engine, monkeypatch):
+    client, _, _ = isolated_engine
+
+    health = client.get("/api/health", headers=auth_headers())
+    assert health.status_code == 200
+    data = health.json()
+    assert data["status"] == "ok"
+    assert data["log_file_exists"] is True
+
+    class DummyResp:
+        status_code = 200
+
+    monkeypatch.setattr(engine_api.httpx, "get", lambda url, timeout: DummyResp())
+    portal = client.get("/api/portal-status", headers=auth_headers())
+    assert portal.status_code == 200
+    assert portal.json()["online"] is True
+    assert portal.json()["status_code"] == 200
+
+
+def test_logs_malformed_skipped_and_limit_enforced(isolated_engine):
+    client, _, _ = isolated_engine
+
+    resp = client.get("/api/logs?limit=2", headers=auth_headers())
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["count"] == 2
+    assert len(body["logs"]) == 2
+    # Latest entry returned first; malformed line skipped
+    assert body["logs"][0]["ip"] == "192.0.2.77"
+
+    # Full valid log count skips the corrupt line (3 valid out of 4 lines)
+    all_resp = client.get("/api/logs?limit=500", headers=auth_headers())
+    assert all_resp.status_code == 200
+    assert all_resp.json()["count"] == 3
+
+    # Over-limit (>500) rejected cleanly by FastAPI validation
+    bad_limit = client.get("/api/logs?limit=501", headers=auth_headers())
+    assert bad_limit.status_code == 422
+
+
+def test_summary_and_flagged_filtering_preserves_raw_json(isolated_engine):
+    client, _, _ = isolated_engine
+
+    summary_resp = client.get("/api/summary", headers=auth_headers())
+    assert summary_resp.status_code == 200
+    summary = summary_resp.json()
+    assert summary["total_requests"] == 3
+    assert summary["flagged_count"] == 3
+    assert summary["unique_attacker_ips"] == 3
+    assert "SQL Injection (SQLi)" in summary["per_type_counts"]
+
+    # Filter by type
+    sqli_resp = client.get("/api/flagged?type=SQLi", headers=auth_headers())
+    assert sqli_resp.status_code == 200
+    assert sqli_resp.json()["count"] == 1
+    assert sqli_resp.json()["events"][0]["ip"] == "203.0.113.88"
+
+    # Filter by IP and verify attacker-controlled XSS string stays raw JSON (not pre-escaped)
+    xss_resp = client.get("/api/flagged?ip=192.0.2.77", headers=auth_headers())
+    assert xss_resp.status_code == 200
+    assert xss_resp.json()["count"] == 1
+    assert "<script>alert(1)</script>" in xss_resp.json()["events"][0]["details"]
+
+
+def test_blocklist_endpoints_and_self_lockout_refusal(isolated_engine):
+    client, _, _ = isolated_engine
+
+    # Refuse 127.0.0.1 and invalid IP
+    refused_loopback = client.post(
+        "/api/blocklist",
+        headers=auth_headers(),
+        json={"ip": "127.0.0.1", "reason": "test", "blocked_by": "pytest"},
+    )
+    assert refused_loopback.status_code == 400
+    assert "Self-lockout protection" in refused_loopback.json()["detail"]
+
+    refused_invalid = client.post(
+        "/api/blocklist",
+        headers=auth_headers(),
+        json={"ip": "not-an-ip", "reason": "test", "blocked_by": "pytest"},
+    )
+    assert refused_invalid.status_code == 400
+
+    # Block valid IP
+    added = client.post(
+        "/api/blocklist",
+        headers=auth_headers(),
+        json={"ip": "203.0.113.88", "reason": "SQLi attack", "blocked_by": "pytest"},
+    )
+    assert added.status_code == 201
+    assert added.json()["ip"] == "203.0.113.88"
+
+    listed = client.get("/api/blocklist", headers=auth_headers())
+    assert listed.status_code == 200
+    assert listed.json()["count"] == 1
+
+    # Unblock via DELETE
+    removed = client.delete("/api/blocklist/203.0.113.88", headers=auth_headers())
+    assert removed.status_code == 200
+    assert removed.json()["status"] == "unblocked"
+
+    listed_after = client.get("/api/blocklist", headers=auth_headers())
+    assert listed_after.json()["count"] == 0
+
+
+def test_triage_fallback_and_pdf_generation(isolated_engine):
+    client, _, _ = isolated_engine
+
+    # Offline fallback works when GEMINI_API_KEY is empty
+    triage_resp = client.post("/api/triage", headers=auth_headers(), json={})
+    assert triage_resp.status_code == 200
+    triage_data = triage_resp.json()
+    assert triage_data["is_ai"] is False
+    assert triage_data["event_count"] == 3
+    assert "Root Cause Analysis" in triage_data["report_markdown"]
+
+    # 1-page PDF export
+    pdf_resp = client.post(
+        "/api/report/pdf",
+        headers=auth_headers(),
+        json={"triage_text": triage_data["report_markdown"]},
+    )
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.headers["content-type"] == "application/pdf"
+    assert pdf_resp.content.startswith(b"%PDF-")
+
+
+def test_clear_logs_requires_confirm_true(isolated_engine):
+    client, log_file, _ = isolated_engine
+
+    refused_no_param = client.delete("/api/logs", headers=auth_headers())
+    assert refused_no_param.status_code == 400
+
+    refused_false = client.delete("/api/logs?confirm=false", headers=auth_headers())
+    assert refused_false.status_code == 400
+    assert log_file.read_text(encoding="utf-8").strip() != ""
+
+    confirmed = client.delete("/api/logs?confirm=true", headers=auth_headers())
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "cleared"
+    assert log_file.read_text(encoding="utf-8") == ""

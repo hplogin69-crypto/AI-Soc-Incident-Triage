@@ -139,7 +139,15 @@ python app.py
 👉 Open your browser to: **http://127.0.0.1:5000**
 - Test credentials: Username: `admin`, Password: `password123`
 
-#### Terminal 2: Start Streamlit SOC Dashboard (Port 8501)
+#### Terminal 2: Start FastAPI Engine API (Port 8000, Localhost Only)
+Set `ENGINE_API_KEY` in `.env` (see `.env.example`; generate one via `python -c "import secrets; print(secrets.token_hex(32))"`):
+```powershell
+.\venv\Scripts\Activate.ps1
+uvicorn engine_api:app --host 127.0.0.1 --port 8000
+```
+👉 Swagger API documentation: **http://127.0.0.1:8000/docs** (all `/api/*` endpoints require `X-API-Key` matching `ENGINE_API_KEY`; CORS is disabled).
+
+#### Terminal 3: Start Streamlit SOC Dashboard (Port 8501)
 ```powershell
 .\venv\Scripts\Activate.ps1
 streamlit run dashboard.py --server.address 127.0.0.1
@@ -200,4 +208,5 @@ Or run individual scenarios:
   1. Strip or sanitize client-supplied `X-Forwarded-For` headers at the reverse proxy (e.g. Nginx, Cloudflare, AWS ALB).
   2. Enforce active IP blocking at the network edge, cloud Web Application Firewall (WAF), or Linux `iptables`/`nftables` packet filter rather than application-layer middleware.
 * **Atomic Shared State:** Active response blocklists (`logs/blocked_ips.json`) are synchronized between the SOC console and web server using atomic write-and-replace (`os.replace`) to ensure thread-safety and process isolation without requiring external database dependencies.
+* **Untrusted Log-Derived Data:** Log-derived strings returned by `engine_api.py` (such as `ip`, `endpoint`, `inputs`, `details`, and `raw_line`) are raw attacker-controlled data and are intentionally returned unescaped in JSON. **Every client consuming the Engine API must escape these values before rendering** (e.g., `html.escape()` in Python, `<%= %>` in EJS, and `textContent` in DOM JavaScript).
 
