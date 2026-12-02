@@ -193,7 +193,8 @@
     updateText("kpi-blocked-count", String(vm.blockedCount));
     updateText("kpi-dropped-meta", vm.droppedCount + " blocked requests logged");
     updateText("kpi-last-triage", vm.lastTriageRun);
-    updateText("kpi-triage-engine", "Engine: " + vm.aiEngineLabel);
+    updateTitle("kpi-last-triage", vm.lastTriageRaw || "");
+    updateText("kpi-triage-engine", vm.lastTriageMetaText || "Engine: " + vm.aiEngineLabel);
 
     updateNeedsAttention(vm);
   }
@@ -230,6 +231,9 @@
   function triggerActiveRefresh() {
     if (typeof window.JecrcRefreshMonitor === "function") {
       return window.JecrcRefreshMonitor();
+    }
+    if (typeof window.JecrcRefreshTriage === "function") {
+      return window.JecrcRefreshTriage();
     }
     return refreshHomeData();
   }

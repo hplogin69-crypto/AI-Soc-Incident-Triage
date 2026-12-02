@@ -18,7 +18,12 @@ const rateLimit = require("express-rate-limit");
 const session = require("express-session");
 const helmet = require("helmet");
 
-const { buildDashboardViewModel, buildMonitorViewModel, MODULES } = require("./posture");
+const {
+  buildDashboardViewModel,
+  buildMonitorViewModel,
+  buildTriageViewModel,
+  MODULES,
+} = require("./posture");
 
 // Precomputed dummy hash to keep failed username checks constant-work against timing leaks
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync("dummy-timing-guard-value", 10);
@@ -35,6 +40,8 @@ function timingSafeUserEqual(inputUser, expectedUser) {
 function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
   const app = express();
   const rootDir = path.resolve(__dirname, "..");
+  // Scoped per app instance so Home tracks the latest triage run cleanly without cross-test leakage
+  let latestTriageMeta = null;
 
   app.set("trust proxy", false);
   app.set("view engine", "ejs");
@@ -205,7 +212,9 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
 
   app.get("/", requireAuth, async (req, res) => {
     const snapshot = await engineClient.fetchHomeSnapshot();
-    const viewModel = buildDashboardViewModel(snapshot, config.consoleTimezone);
+    const effectiveTriageMeta =
+      latestTriageMeta || (req.session && req.session.lastTriage ? req.session.lastTriage : null);
+    const viewModel = buildDashboardViewModel(snapshot, config.consoleTimezone, effectiveTriageMeta);
     const csrfToken = generateCsrfToken(req, res, { overwrite: true });
 
     res.render("home", {
@@ -226,12 +235,23 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
     });
   });
 
+  app.get("/triage", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchTriageSnapshot();
+    const triageVm = buildTriageViewModel(
+      snapshot,
+      config.consoleTimezone,
+      (req.session && req.session.lastTriage) || null
+    );
+    const csrfToken = generateCsrfToken(req, res, { overwrite: true });
+
+    res.render("triage", {
+      csrfToken,
+      vm: triageVm,
+      navModules: MODULES,
+    });
+  });
+
   const placeholderDescriptions = {
-    "/triage": {
-      title: "AI Incident Triage",
-      subtitle: "Gemini AI root cause analysis, fallback diagnostics, and 1-page PDF report export.",
-      plannedPhase: "Phase M4",
-    },
     "/incidents": {
       title: "Incidents & Active Response",
       subtitle: "SOAR IP quarantine management and incident workflow.",
@@ -270,7 +290,9 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
 
   app.get("/console-api/home-data", requireAuth, async (req, res) => {
     const snapshot = await engineClient.fetchHomeSnapshot();
-    const viewModel = buildDashboardViewModel(snapshot, config.consoleTimezone);
+    const effectiveTriageMeta =
+      latestTriageMeta || (req.session && req.session.lastTriage ? req.session.lastTriage : null);
+    const viewModel = buildDashboardViewModel(snapshot, config.consoleTimezone, effectiveTriageMeta);
     res.json(viewModel);
   });
 
@@ -278,6 +300,164 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
     const snapshot = await engineClient.fetchMonitorSnapshot();
     const monitorVm = buildMonitorViewModel(snapshot, config.consoleTimezone);
     res.json(monitorVm);
+  });
+
+  app.get("/console-api/triage-data", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchTriageSnapshot();
+    const triageVm = buildTriageViewModel(
+      snapshot,
+      config.consoleTimezone,
+      (req.session && req.session.lastTriage) || null
+    );
+    res.json(triageVm);
+  });
+
+  app.post("/console-api/triage", requireAuth, doubleCsrfProtection, async (req, res) => {
+    try {
+      const rawLimit = req.body && req.body.limit !== undefined ? Number(req.body.limit) : 200;
+      const limit = Math.min(200, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 200));
+      const eventType =
+        req.body && typeof req.body.eventType === "string" ? req.body.eventType.trim() : "";
+      const ip = req.body && typeof req.body.ip === "string" ? req.body.ip.trim() : "";
+
+      // Strictly calls engine /api/triage; NEVER performs automated IP blocking
+      const result = await engineClient.runTriage({
+        limit,
+        eventType: eventType || null,
+        ip: ip || null,
+      });
+
+      const triageRecord = {
+        ranAt: new Date().toISOString(),
+        isAi: Boolean(result && result.is_ai),
+        statusMessage: String((result && result.status_message) || ""),
+        eventCount: Number((result && result.event_count) || 0),
+        reportMarkdown: String((result && result.report_markdown) || ""),
+      };
+
+      req.session.lastTriage = triageRecord;
+      latestTriageMeta = {
+        ranAt: triageRecord.ranAt,
+        isAi: triageRecord.isAi,
+        eventCount: triageRecord.eventCount,
+      };
+
+      const snapshot = await engineClient.fetchTriageSnapshot();
+      const triageVm = buildTriageViewModel(snapshot, config.consoleTimezone, triageRecord);
+      return res.json({
+        ok: true,
+        triage: triageVm.triage,
+        triageVm,
+      });
+    } catch (err) {
+      const code = err && err.status >= 400 && err.status < 500 ? err.status : 502;
+      return res.status(code).json({
+        ok: false,
+        error:
+          (err && err.detail) ||
+          "Unable to run AI incident triage: Engine API is unreachable or returned an error.",
+      });
+    }
+  });
+
+  app.post("/console-api/blocklist", requireAuth, doubleCsrfProtection, async (req, res) => {
+    const ip = String((req.body && req.body.ip) || "").trim();
+    const reason = String((req.body && req.body.reason) || "").trim();
+    if (!ip) {
+      return res.status(400).json({ ok: false, error: "IP address cannot be empty." });
+    }
+
+    try {
+      const analystName = (req.session && req.session.user && req.session.user.username) || "SOC Console";
+      const result = await engineClient.blockIp({
+        ip,
+        reason: reason || "Flagged by JECRC SOC Analyst",
+        blockedBy: analystName,
+      });
+      const snapshot = await engineClient.fetchTriageSnapshot();
+      const triageVm = buildTriageViewModel(
+        snapshot,
+        config.consoleTimezone,
+        (req.session && req.session.lastTriage) || null
+      );
+      return res.status(201).json({
+        ok: true,
+        status: result.status,
+        ip: result.ip,
+        message: result.message,
+        triageVm,
+      });
+    } catch (err) {
+      const code = err && (err.status === 400 || err.status === 409) ? err.status : 502;
+      return res.status(code).json({
+        ok: false,
+        error:
+          (err && err.detail) ||
+          "Unable to quarantine IP: Engine API is unreachable or refused the request.",
+      });
+    }
+  });
+
+  app.post("/console-api/unblock", requireAuth, doubleCsrfProtection, async (req, res) => {
+    const ip = String((req.body && req.body.ip) || "").trim();
+    if (!ip) {
+      return res.status(400).json({ ok: false, error: "IP address is required to unblock." });
+    }
+
+    try {
+      const result = await engineClient.unblockIp(ip);
+      const snapshot = await engineClient.fetchTriageSnapshot();
+      const triageVm = buildTriageViewModel(
+        snapshot,
+        config.consoleTimezone,
+        (req.session && req.session.lastTriage) || null
+      );
+      return res.json({
+        ok: true,
+        status: result.status,
+        ip: result.ip,
+        message: result.message,
+        triageVm,
+      });
+    } catch (err) {
+      const code = err && (err.status === 400 || err.status === 404) ? err.status : 502;
+      return res.status(code).json({
+        ok: false,
+        error:
+          (err && err.detail) ||
+          "Unable to unblock IP: Engine API is unreachable or refused the request.",
+      });
+    }
+  });
+
+  app.post("/console-api/report-pdf", requireAuth, doubleCsrfProtection, async (req, res) => {
+    try {
+      const bodyText =
+        req.body && typeof req.body.triage_text === "string" ? req.body.triage_text.trim() : "";
+      const sessionText =
+        req.session && req.session.lastTriage && req.session.lastTriage.reportMarkdown
+          ? String(req.session.lastTriage.reportMarkdown).trim()
+          : "";
+      const pdfResult = await engineClient.generatePdfReport({
+        triageText: bodyText || sessionText || null,
+        targetName: "JECRC University Admission Portal",
+      });
+
+      res.setHeader("Content-Type", pdfResult.contentType || "application/pdf");
+      res.setHeader(
+        "Content-Disposition",
+        pdfResult.contentDisposition || 'attachment; filename="jecrc_soc_incident_report.pdf"'
+      );
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return res.status(200).send(pdfResult.buffer);
+    } catch (err) {
+      return res.status(502).json({
+        ok: false,
+        error:
+          (err && err.detail) ||
+          "Unable to generate PDF report: Engine API is unreachable or returned an error.",
+      });
+    }
   });
 
   app.post("/console-api/clear-logs", requireAuth, doubleCsrfProtection, async (req, res) => {

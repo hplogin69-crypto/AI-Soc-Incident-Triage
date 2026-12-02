@@ -9,6 +9,10 @@ const {
   formatTimeOnly,
   getZoneAbbreviation,
 } = require("../public/js/time-format");
+const {
+  parseTriageMarkdown,
+  extractRecommendedIps,
+} = require("../public/js/triage-format");
 
 const SEVERITY_RANK = {
   critical: 4,
@@ -33,8 +37,8 @@ const MODULES = [
     href: "/triage",
     name: "AI Incident Triage",
     tag: "RCA",
-    exists: false,
-    status: "Coming soon",
+    exists: true,
+    status: "Ready",
     description: "Gemini-powered root cause analysis with deterministic fallback and 1-page PDF export.",
   },
   {
@@ -208,7 +212,7 @@ function getLastDetectionRaw(events, engineOnline) {
   return latest;
 }
 
-function buildDashboardViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
+function buildDashboardViewModel(snapshot, timeZone = DEFAULT_TIMEZONE, lastTriageMeta = null) {
   const engineOnline = Boolean(snapshot && snapshot.engineOnline);
   const health = (snapshot && snapshot.health) || null;
   const portal = (snapshot && snapshot.portalStatus) || null;
@@ -253,6 +257,20 @@ function buildDashboardViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
   const updatedRaw = portalCheckedRaw || new Date().toISOString();
   const updatedTimeDisplay = formatTimeOnly(updatedRaw, timeZone);
 
+  const hasLastTriage = Boolean(lastTriageMeta && lastTriageMeta.ranAt);
+  const lastTriageRaw = hasLastTriage ? String(lastTriageMeta.ranAt) : "";
+  const lastTriageMode = hasLastTriage
+    ? lastTriageMeta.isAi
+      ? "Gemini AI"
+      : "Offline Fallback"
+    : "";
+  const lastTriageRun = hasLastTriage
+    ? formatDisplayTimestamp(lastTriageRaw, timeZone) || lastTriageRaw
+    : "Not run yet";
+  const lastTriageMetaText = hasLastTriage
+    ? `Mode: ${lastTriageMode} \u2022 ${Number(lastTriageMeta.eventCount || 0)} events`
+    : `Engine: ${aiEngineLabel}`;
+
   return {
     engineOnline,
     engineError: (snapshot && snapshot.engineError) || null,
@@ -272,7 +290,10 @@ function buildDashboardViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
     uniqueAttackers,
     lastDetectionRaw,
     lastDetectionTime: lastDetectionDisplay,
-    lastTriageRun: "Not run yet",
+    lastTriageRun,
+    lastTriageRaw,
+    lastTriageMode,
+    lastTriageMetaText,
     aiEngineLabel,
     activeDefenseLabel: !engineOnline
       ? "Engine offline"
@@ -379,6 +400,132 @@ function buildMonitorViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
   };
 }
 
+function buildTriageViewModel(snapshot, timeZone = DEFAULT_TIMEZONE, lastTriageSession = null) {
+  const engineOnline = Boolean(snapshot && snapshot.engineOnline);
+  const health = (snapshot && snapshot.health) || null;
+  const portal = (snapshot && snapshot.portalStatus) || null;
+  const summary = (snapshot && snapshot.summary) || null;
+  const rawEvents =
+    snapshot && snapshot.flagged && Array.isArray(snapshot.flagged.events)
+      ? snapshot.flagged.events
+      : [];
+  const rawBlocked =
+    snapshot && snapshot.blocklist && Array.isArray(snapshot.blocklist.blocked)
+      ? snapshot.blocklist.blocked
+      : [];
+
+  const portalOnline = Boolean(engineOnline && portal && portal.online);
+  const portalCheckedAt =
+    engineOnline && portal && portal.checked_at ? String(portal.checked_at) : "";
+  const updatedRaw = portalCheckedAt || new Date().toISOString();
+  const updatedTimeDisplay = formatTimeOnly(updatedRaw, timeZone);
+
+  const blockedSet = new Set(
+    rawBlocked.map((rec) => String((rec && rec.ip) || "").trim()).filter(Boolean)
+  );
+
+  const attackerMap = new Map();
+  for (const ev of rawEvents) {
+    const ip = String((ev && ev.ip) || "").trim();
+    const evType = String((ev && ev.type) || "").trim();
+    if (!ip || ip === "127.0.0.1" || ip === "::1" || evType === "Blocked Attempt (SOAR Enforced)") {
+      continue;
+    }
+    const existing = attackerMap.get(ip);
+    if (!existing) {
+      attackerMap.set(ip, {
+        ip,
+        count: 1,
+        types: evType ? new Set([evType]) : new Set(),
+        alreadyBlocked: blockedSet.has(ip),
+      });
+    } else {
+      existing.count += 1;
+      if (evType) {
+        existing.types.add(evType);
+      }
+    }
+  }
+
+  const attackerIpOptions = [...attackerMap.values()]
+    .sort((a, b) => b.count - a.count || a.ip.localeCompare(b.ip))
+    .map((entry) => ({
+      ip: entry.ip,
+      count: entry.count,
+      vectors: [...entry.types],
+      alreadyBlocked: entry.alreadyBlocked,
+    }));
+
+  const blockedList = rawBlocked.map((rec) => {
+    const blockedAt = String((rec && rec.blocked_at) || "");
+    return {
+      ip: String((rec && rec.ip) || ""),
+      reason: String((rec && rec.reason) || ""),
+      blockedBy: String((rec && rec.blocked_by) || "JECRC SOC"),
+      blockedAt,
+      blockedAtDisplay: blockedAt ? formatDisplayTimestamp(blockedAt, timeZone) : "Unknown",
+    };
+  });
+
+  const distinctTypes = [
+    ...new Set(
+      rawEvents
+        .map((e) => String((e && e.type) || "").trim())
+        .filter((t) => t && t !== "Blocked Attempt (SOAR Enforced)")
+    ),
+  ].sort();
+
+  const geminiModel =
+    engineOnline && health && health.gemini_model ? String(health.gemini_model) : "";
+  const aiEngineLabel = engineOnline
+    ? geminiModel
+      ? `Gemini (${geminiModel})`
+      : "Gemini"
+    : "Engine offline";
+
+  const hasReport = Boolean(lastTriageSession && lastTriageSession.reportMarkdown);
+  const reportMarkdown = hasReport ? String(lastTriageSession.reportMarkdown) : "";
+  const ranAt = hasReport && lastTriageSession.ranAt ? String(lastTriageSession.ranAt) : "";
+  const isAi = hasReport ? Boolean(lastTriageSession.isAi) : false;
+
+  return {
+    engineOnline,
+    engineError: (snapshot && snapshot.engineError) || null,
+    consoleTimezone: timeZone,
+    timeZoneAbbr: getZoneAbbreviation(timeZone),
+    updatedAtRaw: updatedRaw,
+    updatedAtTimeOnly: updatedTimeDisplay,
+    portalOnline,
+    portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
+    aiEngineLabel,
+    totalRequests: engineOnline && summary ? Number(summary.total_requests || 0) : 0,
+    flaggedCount: engineOnline && summary ? Number(summary.flagged_count || 0) : 0,
+    uniqueAttackers: engineOnline && summary ? Number(summary.unique_attacker_ips || 0) : 0,
+    blockedCount: engineOnline
+      ? rawBlocked.length || Number((summary && summary.blocked_count) || 0)
+      : 0,
+    droppedCount:
+      engineOnline && summary ? Number(summary.dropped_requests_count || 0) : 0,
+    attackerIpOptions,
+    distinctTypes,
+    blockedList,
+    triage: {
+      hasReport,
+      isAi,
+      modeLabel: hasReport ? (isAi ? "Gemini AI" : "Offline Fallback Used") : "Not run yet",
+      statusMessage: hasReport ? String(lastTriageSession.statusMessage || "") : "",
+      eventCount: hasReport ? Number(lastTriageSession.eventCount || 0) : 0,
+      ranAt,
+      ranAtDisplay: ranAt ? formatDisplayTimestamp(ranAt, timeZone) || ranAt : "Not run yet",
+      reportMarkdown,
+      reportBlocks: hasReport ? parseTriageMarkdown(reportMarkdown) : [],
+      recommendedIps: hasReport
+        ? extractRecommendedIps(reportMarkdown, rawEvents, rawBlocked)
+        : [],
+    },
+  };
+}
+
 module.exports = {
   MODULES,
   PIPELINE_STEPS,
@@ -388,4 +535,5 @@ module.exports = {
   getNeedsAttention,
   buildDashboardViewModel,
   buildMonitorViewModel,
+  buildTriageViewModel,
 };

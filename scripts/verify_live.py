@@ -303,7 +303,129 @@ def main():
 
                 with opener.open(f"{base_console}/triage", timeout=3) as tresp:
                     assert tresp.status == 200
-                    assert "Coming soon" in tresp.read().decode("utf-8")
+                    triage_html = tresp.read().decode("utf-8")
+                    assert "AI Incident Triage" in triage_html
+                    assert "SOAR Active Response" in triage_html
+
+                triage_csrf_match = re.search(r'name="csrf-token"\s+content="([^"]+)"', triage_html)
+                assert triage_csrf_match, "Missing CSRF meta token on /triage"
+                triage_csrf = triage_csrf_match.group(1)
+
+                # 5C. Verify Phase M4: 127.0.0.1 refusal, AI triage (no auto-block), block -> 403 -> unblock -> 200, PDF stream
+                e2e_ip = "203.0.113.251"
+                e2e_blocked = False
+                try:
+                    # Refusal check on 127.0.0.1
+                    refusal_req = urllib.request.Request(
+                        f"{base_console}/console-api/blocklist",
+                        data=json.dumps({"ip": "127.0.0.1", "reason": "Verify refusal"}).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-CSRF-Token": triage_csrf},
+                        method="POST",
+                    )
+                    try:
+                        opener.open(refusal_req, timeout=5)
+                        raise AssertionError("Expected HTTP 400 when blocking 127.0.0.1")
+                    except urllib.error.HTTPError as herr:
+                        assert herr.code == 400
+                        refusal_body = json.loads(herr.read().decode("utf-8"))
+                        assert "Self-lockout" in refusal_body.get("error", "")
+
+                    # Run triage (must NOT auto-block any IP)
+                    blk_before_req = urllib.request.Request(
+                        f"{base_engine}/api/blocklist",
+                        headers={"X-API-Key": engine_key},
+                    )
+                    with urllib.request.urlopen(blk_before_req, timeout=3) as bres:
+                        blk_before = json.loads(bres.read().decode("utf-8"))["blocked"]
+
+                    tri_req = urllib.request.Request(
+                        f"{base_console}/console-api/triage",
+                        data=json.dumps({"limit": 10}).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-CSRF-Token": triage_csrf},
+                        method="POST",
+                    )
+                    with opener.open(tri_req, timeout=185) as tri_resp:
+                        assert tri_resp.status == 200
+                        tri_json = json.loads(tri_resp.read().decode("utf-8"))
+                        assert tri_json.get("ok") is True
+                        assert len(tri_json["triage"]["reportMarkdown"]) > 20
+                        print(f"Triage verified via {tri_json['triage']['modeLabel']} ({tri_json['triage']['eventCount']} events).")
+
+                    with urllib.request.urlopen(blk_before_req, timeout=3) as bres_after:
+                        blk_after = json.loads(bres_after.read().decode("utf-8"))["blocked"]
+                    assert len(blk_after) == len(blk_before), "AI triage must never auto-block IPs"
+
+                    # Home should now show recorded triage run (replacing "Not run yet")
+                    with opener.open(f"{base_console}/console-api/home-data", timeout=3) as hd_resp:
+                        home_data = json.loads(hd_resp.read().decode("utf-8"))
+                        assert home_data["lastTriageRun"] != "Not run yet"
+
+                    # Block e2e_ip via console -> confirm 403 + blocked=true in log -> unblock -> confirm 200
+                    blk_req = urllib.request.Request(
+                        f"{base_console}/console-api/blocklist",
+                        data=json.dumps({"ip": e2e_ip, "reason": "M4 end-to-end verification"}).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-CSRF-Token": triage_csrf},
+                        method="POST",
+                    )
+                    with opener.open(blk_req, timeout=5) as bpost:
+                        assert bpost.status == 201
+                        e2e_blocked = True
+
+                    try:
+                        urllib.request.urlopen(
+                            urllib.request.Request("http://127.0.0.1:5000/", headers={"X-Forwarded-For": e2e_ip}),
+                            timeout=3,
+                        )
+                        raise AssertionError(f"Expected HTTP 403 for quarantined IP {e2e_ip}")
+                    except urllib.error.HTTPError as p403:
+                        assert p403.code == 403
+                        body_403 = p403.read().decode("utf-8")
+                        assert "Access Denied" in body_403 or "403" in body_403
+
+                    log_tail_records = read_logs_from_file(ROOT_DIR / "logs" / "live_server.log")
+                    assert any(
+                        e.get("ip") == e2e_ip and e.get("blocked") is True
+                        for e, _ in log_tail_records[-5:]
+                    ), f"Expected blocked=true log record for {e2e_ip}"
+
+                    unblk_req = urllib.request.Request(
+                        f"{base_console}/console-api/unblock",
+                        data=json.dumps({"ip": e2e_ip}).encode("utf-8"),
+                        headers={"Content-Type": "application/json", "X-CSRF-Token": triage_csrf},
+                        method="POST",
+                    )
+                    with opener.open(unblk_req, timeout=5) as uresp:
+                        assert uresp.status == 200
+                        e2e_blocked = False
+
+                    with urllib.request.urlopen(
+                        urllib.request.Request("http://127.0.0.1:5000/", headers={"X-Forwarded-For": e2e_ip}),
+                        timeout=3,
+                    ) as p200:
+                        assert p200.status == 200
+
+                    # Stream PDF report through console
+                    pdf_form = urllib.parse.urlencode({"_csrf": triage_csrf}).encode("utf-8")
+                    pdf_req = urllib.request.Request(
+                        f"{base_console}/console-api/report-pdf",
+                        data=pdf_form,
+                        method="POST",
+                    )
+                    with opener.open(pdf_req, timeout=65) as pdf_resp:
+                        assert pdf_resp.status == 200
+                        assert "application/pdf" in pdf_resp.headers.get("Content-Type", "")
+                        pdf_bytes = pdf_resp.read()
+                        assert pdf_bytes.startswith(b"%PDF-")
+
+                    print("Phase M4 E2E verified (127.0.0.1 refusal, triage without auto-block, block->403->unblock->200, PDF export).")
+                finally:
+                    if e2e_blocked:
+                        subprocess.run(
+                            [sys.executable, "blocklist.py", "unblock", e2e_ip],
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                        )
             finally:
                 kill_proc_tree(console_proc)
                 print("Node Console process terminated cleanly.")

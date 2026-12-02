@@ -4,17 +4,18 @@
  */
 
 function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchImpl = fetch }) {
-  async function requestJson(path, options = {}) {
+  async function requestResponse(path, options = {}) {
     const url = `${engineUrl}${path}`;
+    const effectiveTimeout = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : timeoutMs;
     const res = await fetchImpl(url, {
       method: options.method || "GET",
       headers: {
         "X-API-Key": engineApiKey,
-        Accept: "application/json",
+        Accept: options.accept || "application/json",
         ...(options.headers || {}),
       },
       body: options.body,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(effectiveTimeout),
     });
 
     if (!res.ok) {
@@ -29,9 +30,15 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
       }
       const err = new Error(`Engine request failed (${path}): ${detail}`);
       err.status = res.status;
+      err.detail = detail;
       throw err;
     }
 
+    return res;
+  }
+
+  async function requestJson(path, options = {}) {
+    const res = await requestResponse(path, options);
     return res.json();
   }
 
@@ -107,6 +114,108 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     };
   }
 
+  async function fetchTriageSnapshot() {
+    const [healthRes, summaryRes, flaggedRes, blocklistRes] = await Promise.allSettled([
+      requestJson("/api/health"),
+      requestJson("/api/summary"),
+      requestJson("/api/flagged?limit=500"),
+      requestJson("/api/blocklist"),
+    ]);
+    const [portalRes] = await Promise.allSettled([requestJson("/api/portal-status")]);
+
+    const anyReachable =
+      healthRes.status === "fulfilled" ||
+      portalRes.status === "fulfilled" ||
+      summaryRes.status === "fulfilled" ||
+      flaggedRes.status === "fulfilled" ||
+      blocklistRes.status === "fulfilled";
+
+    if (!anyReachable) {
+      return {
+        engineOnline: false,
+        engineError: "Engine offline (127.0.0.1:8000 is unreachable).",
+        health: null,
+        portalStatus: null,
+        summary: null,
+        flagged: null,
+        blocklist: null,
+      };
+    }
+
+    return {
+      engineOnline: true,
+      engineError: null,
+      health: healthRes.status === "fulfilled" ? healthRes.value : null,
+      portalStatus: portalRes.status === "fulfilled" ? portalRes.value : null,
+      summary: summaryRes.status === "fulfilled" ? summaryRes.value : null,
+      flagged: flaggedRes.status === "fulfilled" ? flaggedRes.value : null,
+      blocklist: blocklistRes.status === "fulfilled" ? blocklistRes.value : null,
+    };
+  }
+
+  async function blockIp({ ip, reason, blockedBy }) {
+    return requestJson("/api/blocklist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ip: String(ip || "").trim(),
+        reason: String(reason || "").trim() || "Flagged by JECRC SOC Analyst",
+        blocked_by: String(blockedBy || "").trim() || "JECRC SOC Console",
+      }),
+    });
+  }
+
+  async function unblockIp(ip) {
+    return requestJson(`/api/blocklist?ip=${encodeURIComponent(String(ip || "").trim())}`, {
+      method: "DELETE",
+    });
+  }
+
+  async function runTriage({ limit = 200, eventType = null, ip = null } = {}) {
+    const payload = {
+      limit: Math.min(200, Math.max(1, Number(limit) || 200)),
+    };
+    if (eventType && String(eventType).trim()) {
+      payload.event_type = String(eventType).trim();
+    }
+    if (ip && String(ip).trim()) {
+      payload.ip = String(ip).trim();
+    }
+    return requestJson("/api/triage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      timeoutMs: Math.max(timeoutMs, 180000),
+    });
+  }
+
+  async function generatePdfReport({
+    triageText = null,
+    targetName = "JECRC University Admission Portal",
+  } = {}) {
+    const payload = {
+      target_name: String(targetName || "JECRC University Admission Portal").trim(),
+    };
+    if (triageText && String(triageText).trim()) {
+      payload.triage_text = String(triageText).trim();
+    }
+    const res = await requestResponse("/api/report/pdf", {
+      method: "POST",
+      accept: "application/pdf",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      timeoutMs: Math.max(timeoutMs, 60000),
+    });
+    const arrBuf = await res.arrayBuffer();
+    return {
+      buffer: Buffer.from(arrBuf),
+      contentType: res.headers.get("content-type") || "application/pdf",
+      contentDisposition:
+        res.headers.get("content-disposition") ||
+        'attachment; filename="jecrc_soc_incident_report.pdf"',
+    };
+  }
+
   async function clearLogs() {
     return requestJson("/api/logs?confirm=true", { method: "DELETE" });
   }
@@ -114,12 +223,18 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
   return {
     fetchHomeSnapshot,
     fetchMonitorSnapshot,
+    fetchTriageSnapshot,
+    blockIp,
+    unblockIp,
+    runTriage,
+    generatePdfReport,
     clearLogs,
     getHealth: () => requestJson("/api/health"),
     getPortalStatus: () => requestJson("/api/portal-status"),
     getSummary: () => requestJson("/api/summary"),
     getFlagged: (limit = 500) => requestJson(`/api/flagged?limit=${encodeURIComponent(limit)}`),
     getLogs: (limit = 100) => requestJson(`/api/logs?limit=${encodeURIComponent(limit)}`),
+    getBlocklist: () => requestJson("/api/blocklist"),
   };
 }
 

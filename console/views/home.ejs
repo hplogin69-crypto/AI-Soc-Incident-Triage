@@ -162,8 +162,8 @@
 
         <article class="kpi-card">
           <div class="kpi-label">Last AI Triage Run</div>
-          <div id="kpi-last-triage" class="kpi-value"><%= vm.lastTriageRun %></div>
-          <div id="kpi-triage-engine" class="kpi-meta">Engine: <%= vm.aiEngineLabel %></div>
+          <div id="kpi-last-triage" class="kpi-value ts-nowrap" title="<%= vm.lastTriageRaw %>"><%= vm.lastTriageRun %></div>
+          <div id="kpi-triage-engine" class="kpi-meta"><%= vm.lastTriageMetaText %></div>
         </article>
       </div>
 

@@ -28,12 +28,43 @@ const TEST_CONFIG = {
 };
 
 function makeMockEngineClient(overrides = {}) {
-  return {
+  const blockedState = Array.isArray(overrides.initialBlocked)
+    ? [...overrides.initialBlocked]
+    : [
+        {
+          ip: "198.51.100.77",
+          reason: "Initial test quarantine",
+          blocked_at: "2026-12-02T09:30:00Z",
+          blocked_by: "analyst",
+        },
+      ];
+  const blockCalls = [];
+  const unblockCalls = [];
+
+  const client = {
+    blockCalls,
+    unblockCalls,
     async fetchHomeSnapshot() {
+      const flaggedObj = overrides.flagged || {
+        count: 2,
+        events: [
+          {
+            severity: "High",
+            ip: "203.0.113.88",
+            type: "SQL Injection (SQLi)",
+            timestamp: "2026-12-02T10:00:05Z",
+            method: "GET",
+            endpoint: "/courses",
+            status: 200,
+            mitre_id: "T1190",
+            details: "Field 'query' matched SQLi pattern",
+          },
+        ],
+      };
       return {
         engineOnline: true,
         engineError: null,
-        health: { status: "ok", gemini_model: "gemini-3.6-flash", blocked_count: 1 },
+        health: { status: "ok", gemini_model: "gemini-3.6-flash", blocked_count: blockedState.length },
         portalStatus: {
           online: true,
           status_code: 200,
@@ -42,28 +73,13 @@ function makeMockEngineClient(overrides = {}) {
         },
         summary: {
           total_requests: 12,
-          flagged_count: 2,
-          per_type_counts: { "SQL Injection (SQLi)": 2 },
+          flagged_count: flaggedObj.count || 0,
+          per_type_counts: { "SQL Injection (SQLi)": flaggedObj.count || 0 },
           unique_attacker_ips: 1,
-          blocked_count: 1,
+          blocked_count: blockedState.length,
           dropped_requests_count: 3,
         },
-        flagged: {
-          count: 2,
-          events: [
-            {
-              severity: "High",
-              ip: "203.0.113.88",
-              type: "SQL Injection (SQLi)",
-              timestamp: "2026-12-02T10:00:05Z",
-              method: "GET",
-              endpoint: "/courses",
-              status: 200,
-              mitre_id: "T1190",
-              details: "Field 'query' matched SQLi pattern",
-            },
-          ],
-        },
+        flagged: flaggedObj,
         ...overrides,
       };
     },
@@ -82,7 +98,7 @@ function makeMockEngineClient(overrides = {}) {
           flagged_count: 1,
           per_type_counts: { "SQL Injection (SQLi)": 1 },
           unique_attacker_ips: 1,
-          blocked_count: 1,
+          blocked_count: blockedState.length,
           dropped_requests_count: 0,
         },
         flagged: {
@@ -119,10 +135,78 @@ function makeMockEngineClient(overrides = {}) {
         ...overrides,
       };
     },
+    async fetchTriageSnapshot() {
+      const home = await client.fetchHomeSnapshot();
+      return {
+        ...home,
+        blocklist: {
+          count: blockedState.length,
+          blocked: [...blockedState],
+        },
+        ...overrides,
+      };
+    },
+    async blockIp({ ip, reason, blockedBy }) {
+      blockCalls.push({ ip, reason, blockedBy });
+      const cleanIp = String(ip || "").trim();
+      if (cleanIp === "127.0.0.1" || cleanIp === "::1" || cleanIp.toLowerCase() === "localhost") {
+        const err = new Error("Action Refused");
+        err.status = 400;
+        err.detail = `Action Refused: Cannot block ${cleanIp} - Self-lockout protection active.`;
+        throw err;
+      }
+      if (blockedState.some((r) => r.ip === cleanIp)) {
+        const err = new Error("Conflict");
+        err.status = 409;
+        err.detail = `IP ${cleanIp} is already quarantined in active blocklist.`;
+        throw err;
+      }
+      blockedState.push({
+        ip: cleanIp,
+        reason: reason || "Flagged by JECRC SOC Analyst",
+        blocked_at: "2026-12-02T10:15:00Z",
+        blocked_by: blockedBy || "analyst",
+      });
+      return { status: "blocked", ip: cleanIp, message: `IP ${cleanIp} quarantined.` };
+    },
+    async unblockIp(ip) {
+      unblockCalls.push(ip);
+      const cleanIp = String(ip || "").trim();
+      const idx = blockedState.findIndex((r) => r.ip === cleanIp);
+      if (idx === -1) {
+        const err = new Error("Not found");
+        err.status = 404;
+        err.detail = `IP ${cleanIp} is not in blocklist.`;
+        throw err;
+      }
+      blockedState.splice(idx, 1);
+      return { status: "unblocked", ip: cleanIp, message: `IP ${cleanIp} unblocked.` };
+    },
+    async runTriage() {
+      if (overrides.triageResponse) {
+        return overrides.triageResponse;
+      }
+      return {
+        event_count: 2,
+        is_ai: false,
+        status_message: "GEMINI_API_KEY missing. Used deterministic offline fallback.",
+        report_markdown:
+          "> [!NOTE]\n> Offline Fallback Active\n\n### 1. Incident Type(s) & Severity\n- **Overall Severity Rating**: **[High]**\n\n### 2. Attacker Profile\n- **203.0.113.88**: SQL Injection against `/courses`",
+      };
+    },
+    async generatePdfReport() {
+      return {
+        buffer: Buffer.from("%PDF-1.4\n%Mock JECRC Report\n%%EOF\n", "utf-8"),
+        contentType: "application/pdf",
+        contentDisposition: 'attachment; filename="jecrc_soc_incident_report.pdf"',
+      };
+    },
     async clearLogs() {
       return { status: "cleared", message: "Logs cleared." };
     },
   };
+
+  return client;
 }
 
 function extractCsrfToken(html) {
@@ -280,9 +364,11 @@ describe("JECRC SOC Console Phase M2", () => {
     const homeRes = await agent.get("/").expect(200);
     assert.equal(homeRes.text.includes('title="2026-12-02T10:00:05Z"'), true);
     assert.equal(homeRes.text.includes("02 Dec, 15:30:05 IST"), true);
-    // Built Live Threat Monitor module has link; unbuilt modules stay "Coming soon" without links
+    // Built Live Threat Monitor & AI Incident Triage modules have links; unbuilt modules stay "Coming soon" without links
     assert.equal(homeRes.text.includes('href="/live-monitor"'), true);
-    assert.equal(homeRes.text.includes('href="/triage" class="module-card"'), false);
+    assert.equal(homeRes.text.includes('href="/triage" class="module-card"'), true);
+    assert.equal(homeRes.text.includes('href="/incidents" class="module-card"'), false);
+    assert.equal(homeRes.text.includes('href="/playbooks" class="module-card"'), false);
   });
 
   it("renders Live Threat Monitor with empty logs cleanly and escapes XSS payloads in logs/events", async () => {
@@ -441,5 +527,107 @@ describe("JECRC SOC Console Phase M2", () => {
     const monFresh = await agent.get("/live-monitor").expect(200);
     const logoutCsrf = extractCsrfToken(monFresh.text);
     await agent.post("/logout").type("form").send({ _csrf: logoutCsrf }).expect(303).expect("Location", "/login");
+  });
+
+  it("enforces auth and CSRF on Phase M4 triage/blocklist/PDF routes, refuses 127.0.0.1, never auto-blocks, escapes AI output, and updates Home", async () => {
+    const mockClient = makeMockEngineClient({
+      triageResponse: {
+        event_count: 2,
+        is_ai: false,
+        status_message: "GEMINI_API_KEY missing. Offline Fallback Active.",
+        report_markdown:
+          "> [!NOTE]\n> **Offline Fallback Active**\n\n### 1. Incident Type & Severity\n- Payload probe: <script>alert('ai-xss')</script> and <img src=x onerror=\"alert(1)\">\n\n### 2. Recommended Action\n- Quarantine **203.0.113.88** after analyst approval.",
+      },
+    });
+    const app = createApp({ config: TEST_CONFIG, engineClient: mockClient });
+
+    // 1. Unauthenticated requests rejected
+    await request(app).get("/triage").expect(302).expect("Location", "/login");
+    await request(app).get("/console-api/triage-data").expect(401);
+    await request(app).post("/console-api/blocklist").send({ ip: "203.0.113.88" }).expect(401);
+    await request(app).post("/console-api/triage").send({}).expect(401);
+    await request(app).post("/console-api/report-pdf").send({}).expect(401);
+
+    const agent = await loginAgent(app);
+    const triagePage = await agent.get("/triage").expect(200);
+    const csrf = extractCsrfToken(triagePage.text);
+
+    // 2. Forged POST requests missing CSRF rejected with 403
+    await agent.post("/console-api/blocklist").send({ ip: "203.0.113.88" }).expect(403);
+    await agent.post("/console-api/unblock").send({ ip: "198.51.100.77" }).expect(403);
+    await agent.post("/console-api/triage").send({}).expect(403);
+    await agent.post("/console-api/report-pdf").type("form").send({}).expect(403);
+
+    // 3. Running AI triage NEVER blocks any IP automatically
+    const triageRes = await agent
+      .post("/console-api/triage")
+      .set("X-CSRF-Token", csrf)
+      .send({ limit: 200 })
+      .expect(200);
+    assert.equal(triageRes.body.ok, true);
+    assert.equal(mockClient.blockCalls.length, 0);
+    assert.equal(triageRes.body.triage.modeLabel, "Offline Fallback Used");
+    assert.equal(
+      triageRes.body.triage.recommendedIps.some((r) => r.ip === "203.0.113.88" && !r.alreadyBlocked),
+      true
+    );
+
+    // 4. Refuses 127.0.0.1 self-lockout cleanly with 400
+    const loopbackRes = await agent
+      .post("/console-api/blocklist")
+      .set("X-CSRF-Token", csrf)
+      .send({ ip: "127.0.0.1", reason: "Accidental self block" })
+      .expect(400);
+    assert.match(loopbackRes.body.error, /Self-lockout protection active/i);
+    mockClient.blockCalls.length = 0; // Reset after refusal test before explicit approval assertion
+
+    // 5. Report persists after page reload, renders XSS escaped, and surfaces "Approve block" button
+    const reloadedTriage = await agent.get("/triage").expect(200);
+    assert.equal(reloadedTriage.text.includes("Offline Fallback Used"), true);
+    assert.equal(reloadedTriage.text.includes("Approve block"), true);
+    assert.equal(reloadedTriage.text.includes("<script>alert('ai-xss')</script>"), false);
+    assert.equal(reloadedTriage.text.includes('<img src=x onerror="alert(1)">'), false);
+    assert.equal(
+      reloadedTriage.text.includes("&lt;script&gt;alert(&#39;ai-xss&#39;)&lt;/script&gt;"),
+      true
+    );
+
+    // 6. Home displays real "Last AI Triage Run" (no longer "Not run yet") and real blocked count
+    const homeAfterTriage = await agent.get("/").expect(200);
+    assert.equal(homeAfterTriage.text.includes("Not run yet"), false);
+    assert.match(homeAfterTriage.text, /Mode: Offline Fallback/);
+    const csrfAfterHome1 = extractCsrfToken(homeAfterTriage.text);
+
+    // 7. Human-approved block -> updates blocked list & count -> unblock works
+    const blkRes = await agent
+      .post("/console-api/blocklist")
+      .set("X-CSRF-Token", csrfAfterHome1)
+      .send({ ip: "203.0.113.88", reason: "<script>bad</script> SQLi" })
+      .expect(201);
+    assert.equal(blkRes.body.ok, true);
+    assert.equal(mockClient.blockCalls.length, 1);
+    assert.equal(mockClient.blockCalls[0].blockedBy, "analyst");
+    assert.equal(blkRes.body.triageVm.blockedCount, 2);
+
+    const homeAfterBlock = await agent.get("/").expect(200);
+    assert.match(homeAfterBlock.text, /id="kpi-blocked-count"[^>]*>2</);
+    const csrfAfterHome2 = extractCsrfToken(homeAfterBlock.text);
+
+    const unblkRes = await agent
+      .post("/console-api/unblock")
+      .set("X-CSRF-Token", csrfAfterHome2)
+      .send({ ip: "198.51.100.77" })
+      .expect(200);
+    assert.equal(unblkRes.body.ok, true);
+    assert.equal(unblkRes.body.triageVm.blockedCount, 1);
+
+    // 8. PDF report streams cleanly with application/pdf
+    const pdfRes = await agent
+      .post("/console-api/report-pdf")
+      .type("form")
+      .send({ _csrf: csrfAfterHome2 })
+      .expect(200)
+      .expect("Content-Type", /application\/pdf/);
+    assert.equal(pdfRes.body.slice(0, 5).toString("utf-8"), "%PDF-");
   });
 });

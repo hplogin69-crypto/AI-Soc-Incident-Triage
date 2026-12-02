@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include("partials/head", { pageTitle: "AI Incident Triage & Response — JECRC SOC Console", csrfToken }) %>
+</head>
+<body>
+  <div id="console-shell" class="console-shell">
+    <%- include("partials/sidebar", { vm, navModules, currentPath, currentUser, csrfToken }) %>
+
+    <main class="inner-main">
+      <div class="inner-topbar">
+        <div class="inner-topbar-left">
+          <button
+            type="button"
+            id="btn-toggle-sidebar"
+            class="btn-icon-toggle"
+            aria-label="Toggle navigation sidebar"
+            aria-expanded="true"
+            aria-controls="console-sidebar"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+          </button>
+          <span class="badge-pill">
+            <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
+            <span id="nav-portal-label">Portal: <%= vm.portalLabel %></span>
+          </span>
+        </div>
+
+        <div class="inner-topbar-right">
+          <%- include("partials/user-menu") %>
+        </div>
+      </div>
+
+      <div id="engine-offline-banner" class="alert-banner alert-offline <%= vm.engineOnline ? 'hidden' : '' %>" role="status">
+        <span id="engine-offline-text"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></span>
+        <span class="mono">Run: venv\Scripts\activate then python -m uvicorn engine_api:app --host 127.0.0.1 --port 8000</span>
+      </div>
+
+      <div class="monitor-header">
+        <div>
+          <div class="section-kicker">RCA &amp; SOAR WORKSPACE</div>
+          <h1 class="section-title">AI Incident Triage &amp; Response</h1>
+          <div class="kpi-meta mono">
+            Human-in-the-loop containment &bull; Gemini RCA with deterministic offline fallback
+          </div>
+        </div>
+        <div class="live-controls-bar">
+          <span class="kpi-meta mono ts-nowrap" id="triage-updated-at" title="<%= vm.updatedAtRaw %>">
+            Updated <%= vm.updatedAtTimeOnly %>
+          </span>
+          <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
+          <label class="toggle-label" for="toggle-auto-refresh" title="Toggle live polling every 5 seconds">
+            <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span>Live</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Summary KPI Strip -->
+      <section class="monitor-kpi-row" aria-label="Incident Response Summary">
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Flagged Events</div>
+          <div id="tri-flagged-count" class="kpi-value mono"><%= vm.flaggedCount %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Unique Attacker IPs</div>
+          <div id="tri-unique-ips" class="kpi-value mono"><%= vm.uniqueAttackers %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Active Blocked IPs</div>
+          <div id="tri-blocked-count" class="kpi-value mono"><%= vm.blockedCount %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">AI Triage Engine</div>
+          <div id="tri-ai-engine" class="kpi-value"><%= vm.aiEngineLabel %></div>
+        </article>
+      </section>
+
+      <!-- Section 1: AI Incident Triage & Executive PDF Export -->
+      <section class="triage-panel-card" aria-labelledby="triage-section-heading">
+        <div class="triage-panel-head">
+          <div>
+            <h2 id="triage-section-heading" class="panel-heading">Automated Incident Triage &amp; Root Cause Analysis</h2>
+            <p class="kpi-meta">Analyze up to 200 flagged telemetry events with Gemini AI or offline rule-based fallback.</p>
+          </div>
+          <div class="triage-actions-row">
+            <button type="button" id="btn-run-triage" class="btn btn-lime" <%= vm.engineOnline ? '' : 'disabled' %>>
+              Run AI Incident Triage
+            </button>
+            <form id="pdf-export-form" method="POST" action="/console-api/report-pdf">
+              <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+              <button type="submit" id="btn-download-pdf" class="btn btn-secondary" <%= vm.engineOnline ? '' : 'disabled' %>>
+                Download 1-Page PDF
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <div class="filter-bar triage-scope-bar">
+          <div class="filter-field">
+            <label for="triage-filter-type">Threat Vector Scope</label>
+            <select id="triage-filter-type">
+              <option value="">All Flagged Events</option>
+              <% vm.distinctTypes.forEach(function (t) { %>
+              <option value="<%= t %>"><%= t %></option>
+              <% }); %>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="triage-filter-ip">Specific IP Scope (Optional)</label>
+            <select id="triage-filter-ip">
+              <option value="">All Attacker IPs</option>
+              <% vm.attackerIpOptions.forEach(function (opt) { %>
+              <option value="<%= opt.ip %>"><%= opt.ip %> (<%= opt.count %> events)</option>
+              <% }); %>
+            </select>
+          </div>
+          <div class="filter-field triage-limit-field">
+            <label for="triage-limit">Event Cap</label>
+            <select id="triage-limit">
+              <option value="200" selected>200 (Max)</option>
+              <option value="100">100</option>
+              <option value="50">50</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="triage-loading-banner" class="alert-banner hidden" role="status">
+          <span class="loading-spinner" aria-hidden="true"></span>
+          <span>Running AI Incident Triage against flagged telemetry... This may take a few seconds.</span>
+        </div>
+
+        <div id="triage-error-banner" class="alert-banner alert-offline hidden" role="alert"></div>
+
+        <div class="triage-meta-strip">
+          <span
+            id="triage-mode-badge"
+            class="sev-badge <%= !vm.triage.hasReport ? 'sev-info' : (vm.triage.isAi ? 'sev-ai' : 'sev-medium') %>"
+          >
+            <%= vm.triage.modeLabel %>
+          </span>
+          <span id="triage-ran-at" class="kpi-meta mono ts-nowrap" title="<%= vm.triage.ranAt %>">
+            Last run: <%= vm.triage.ranAtDisplay %>
+          </span>
+          <span id="triage-event-count" class="kpi-meta mono">
+            <% if (vm.triage.hasReport) { %>
+              Analyzed <%= vm.triage.eventCount %> event(s)
+            <% } %>
+          </span>
+          <span id="triage-status-msg" class="kpi-meta"><%= vm.triage.statusMessage %></span>
+        </div>
+
+        <div id="triage-report-container" class="triage-report-body">
+          <% if (!vm.triage.hasReport) { %>
+            <div class="empty-state">
+              No triage report generated yet. Click <strong>Run AI Incident Triage</strong> above to produce an executive classification, attacker attribution, plain-English RCA, and remediation checklist.
+            </div>
+          <% } else { %>
+            <% vm.triage.reportBlocks.forEach(function (block) { %>
+              <% if (block.kind === 'divider') { %>
+                <hr class="report-divider" />
+              <% } else if (block.kind === 'note') { %>
+                <div class="report-note">
+                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
+                </div>
+              <% } else if (block.kind === 'heading') { %>
+                <h3 class="report-h1">
+                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
+                </h3>
+              <% } else if (block.kind === 'subheading') { %>
+                <h4 class="report-h3">
+                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
+                </h4>
+              <% } else if (block.kind === 'list') { %>
+                <% if (block.ordered) { %>
+                <ol class="report-list">
+                <% } else { %>
+                <ul class="report-list">
+                <% } %>
+                  <% block.items.forEach(function (itemSegs) { %>
+                  <li><% itemSegs.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %></li>
+                  <% }); %>
+                <% if (block.ordered) { %>
+                </ol>
+                <% } else { %>
+                </ul>
+                <% } %>
+              <% } else { %>
+                <p class="report-p">
+                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
+                </p>
+              <% } %>
+            <% }); %>
+          <% } %>
+        </div>
+
+        <!-- Human-Approved Recommended Containment Actions -->
+        <div id="triage-recommended-panel" class="recommended-panel <%= vm.triage.hasReport && vm.triage.recommendedIps.length > 0 ? '' : 'hidden' %>">
+          <div class="recommended-head">
+            <h3>Recommended Containment Actions (Human Approval Required)</h3>
+            <span class="kpi-meta">AI never blocks IPs automatically. Review and approve any quarantine action below.</span>
+          </div>
+          <div id="triage-recommended-list" class="recommended-list">
+            <% vm.triage.recommendedIps.forEach(function (rec) { %>
+            <div class="recommended-row">
+              <div class="recommended-info">
+                <span class="mono recommended-ip"><%= rec.ip %></span>
+                <span class="kpi-meta">
+                  <% if (rec.vectors.length > 0) { %>
+                    <%= rec.eventCount %> event(s) &bull; <%= rec.vectors.join(", ") %>
+                  <% } else { %>
+                    Referenced in triage report
+                  <% } %>
+                </span>
+              </div>
+              <div>
+                <% if (rec.alreadyBlocked) { %>
+                  <span class="sev-badge sev-info">Already Blocked</span>
+                <% } else { %>
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-sm btn-approve-block"
+                    data-ip="<%= rec.ip %>"
+                    data-reason="<%= rec.defaultReason %>"
+                  >
+                    Approve block
+                  </button>
+                <% } %>
+              </div>
+            </div>
+            <% }); %>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: SOAR Active IP Quarantine (Block / Unblock) -->
+      <section class="triage-panel-card" aria-labelledby="soar-section-heading">
+        <div class="triage-panel-head">
+          <div>
+            <h2 id="soar-section-heading" class="panel-heading">SOAR Active Response — IP Quarantine</h2>
+            <p class="kpi-meta">Quarantined IPs immediately receive HTTP 403 on the target portal. Loopback/localhost (127.0.0.1) is always refused.</p>
+          </div>
+        </div>
+
+        <div id="soar-action-feedback" class="alert-banner hidden" role="status"></div>
+
+        <form id="soar-block-form" class="soar-block-form">
+          <div class="filter-field">
+            <label for="block-ip-select">Flagged Attacker IPs</label>
+            <select id="block-ip-select">
+              <option value="">Select flagged IP (or type below)...</option>
+              <% vm.attackerIpOptions.forEach(function (opt) { %>
+              <option value="<%= opt.ip %>"><%= opt.ip %> &mdash; <%= opt.count %> events (<%= opt.vectors.join(", ") %>)<%= opt.alreadyBlocked ? " [Blocked]" : "" %></option>
+              <% }); %>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="block-ip-input">Target IP Address</label>
+            <input
+              type="text"
+              id="block-ip-input"
+              maxlength="64"
+              placeholder="e.g. 203.0.113.88 or 127.0.0.1"
+              required
+            />
+          </div>
+
+          <div class="filter-field soar-reason-field">
+            <label for="block-reason-input">Quarantine Reason</label>
+            <input
+              type="text"
+              id="block-reason-input"
+              maxlength="300"
+              placeholder="Reason (e.g. Repeated SQLi probes against /courses)"
+            />
+          </div>
+
+          <div class="soar-submit-wrap">
+            <button type="submit" id="btn-request-block" class="btn btn-danger" <%= vm.engineOnline ? '' : 'disabled' %>>
+              Block IP Address
+            </button>
+          </div>
+        </form>
+
+        <div class="table-card soar-table-card">
+          <div class="table-scroll">
+            <table class="soc-table">
+              <thead>
+                <tr>
+                  <th>Quarantined IP</th>
+                  <th>Reason</th>
+                  <th>Blocked By</th>
+                  <th>Blocked At</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="blocked-ips-tbody">
+                <% if (!vm.engineOnline) { %>
+                <tr><td colspan="5" class="empty-state"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></td></tr>
+                <% } else if (vm.blockedList.length === 0) { %>
+                <tr><td colspan="5" class="empty-state">No IP addresses are currently quarantined.</td></tr>
+                <% } else { %>
+                  <% vm.blockedList.forEach(function (rec) { %>
+                  <tr>
+                    <td class="mono"><%= rec.ip %></td>
+                    <td><%= rec.reason %></td>
+                    <td class="mono"><%= rec.blockedBy %></td>
+                    <td class="mono ts-nowrap" title="<%= rec.blockedAt %>"><%= rec.blockedAtDisplay %></td>
+                    <td>
+                      <button type="button" class="btn btn-secondary btn-sm btn-request-unblock" data-ip="<%= rec.ip %>">
+                        Unblock
+                      </button>
+                    </td>
+                  </tr>
+                  <% }); %>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Confirmation Modal for Block / Unblock Actions -->
+  <div id="block-confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="soar-modal-title">
+    <div class="modal-card">
+      <h3 id="soar-modal-title">Confirm SOAR Action</h3>
+      <p id="soar-modal-desc"></p>
+      <div id="soar-modal-meta" class="kpi-meta mono"></div>
+      <div id="soar-modal-error" class="form-error"></div>
+      <div class="modal-actions">
+        <button type="button" id="btn-soar-cancel" class="btn btn-secondary btn-sm">Cancel</button>
+        <button type="button" id="btn-soar-confirm" class="btn btn-danger btn-sm">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <%- include("partials/clear-modal") %>
+  <script src="/js/time-format.js" defer></script>
+  <script src="/js/triage-format.js" defer></script>
+  <script src="/js/console.js" defer></script>
+  <script src="/js/triage.js" defer></script>
+</body>
+</html>
