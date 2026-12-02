@@ -107,6 +107,10 @@ def test_api_routes_reject_missing_or_wrong_key(isolated_engine):
 
 def test_cors_is_disabled_and_docs_accessible(isolated_engine):
     client, _, _ = isolated_engine
+    root_resp = client.get("/")
+    assert root_resp.status_code == 200
+    assert root_resp.json()["docs"] == "/docs"
+
     resp = client.get("/api/health", headers={**auth_headers(), "Origin": "https://evil.example"})
     assert resp.status_code == 200
     assert "access-control-allow-origin" not in {k.lower() for k in resp.headers.keys()}

@@ -284,6 +284,21 @@ def _handle_unblock(ip: str) -> BlockActionResponse:
 
 
 @app.get(
+    "/",
+    summary="Engine API Root",
+    description="Returns basic service metadata and links to Swagger documentation.",
+)
+def read_root() -> Dict[str, str]:
+    return {
+        "service": "JECRC SOC Console — Engine API",
+        "status": "online",
+        "docs": "/docs",
+        "redoc": "/redoc",
+        "note": "All /api/* endpoints require an X-API-Key header.",
+    }
+
+
+@app.get(
     "/api/health",
     response_model=HealthResponse,
     summary="Engine Health Check",
