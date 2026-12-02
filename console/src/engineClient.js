@@ -36,12 +36,13 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
   }
 
   async function fetchHomeSnapshot() {
-    const [healthRes, portalRes, summaryRes, flaggedRes] = await Promise.allSettled([
+    // Query read-only engine analytics first so /api/portal-status ping does not race with /api/summary
+    const [healthRes, summaryRes, flaggedRes] = await Promise.allSettled([
       requestJson("/api/health"),
-      requestJson("/api/portal-status"),
       requestJson("/api/summary"),
       requestJson("/api/flagged?limit=500"),
     ]);
+    const [portalRes] = await Promise.allSettled([requestJson("/api/portal-status")]);
 
     const anyReachable =
       healthRes.status === "fulfilled" ||
@@ -70,17 +71,55 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     };
   }
 
+  async function fetchMonitorSnapshot() {
+    // Query read-only analytics first so /api/portal-status ping never races with summary/logs
+    const [summaryRes, flaggedRes, logsRes] = await Promise.allSettled([
+      requestJson("/api/summary"),
+      requestJson("/api/flagged?limit=500"),
+      requestJson("/api/logs?limit=100"),
+    ]);
+    const [portalRes] = await Promise.allSettled([requestJson("/api/portal-status")]);
+
+    const anyReachable =
+      portalRes.status === "fulfilled" ||
+      summaryRes.status === "fulfilled" ||
+      flaggedRes.status === "fulfilled" ||
+      logsRes.status === "fulfilled";
+
+    if (!anyReachable) {
+      return {
+        engineOnline: false,
+        engineError: "Engine offline (127.0.0.1:8000 is unreachable).",
+        portalStatus: null,
+        summary: null,
+        flagged: null,
+        logs: null,
+      };
+    }
+
+    return {
+      engineOnline: true,
+      engineError: null,
+      portalStatus: portalRes.status === "fulfilled" ? portalRes.value : null,
+      summary: summaryRes.status === "fulfilled" ? summaryRes.value : null,
+      flagged: flaggedRes.status === "fulfilled" ? flaggedRes.value : null,
+      logs: logsRes.status === "fulfilled" ? logsRes.value : null,
+    };
+  }
+
   async function clearLogs() {
     return requestJson("/api/logs?confirm=true", { method: "DELETE" });
   }
 
   return {
     fetchHomeSnapshot,
+    fetchMonitorSnapshot,
     clearLogs,
     getHealth: () => requestJson("/api/health"),
     getPortalStatus: () => requestJson("/api/portal-status"),
     getSummary: () => requestJson("/api/summary"),
     getFlagged: (limit = 500) => requestJson(`/api/flagged?limit=${encodeURIComponent(limit)}`),
+    getLogs: (limit = 100) => requestJson(`/api/logs?limit=${encodeURIComponent(limit)}`),
   };
 }
 

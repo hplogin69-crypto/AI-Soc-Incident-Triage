@@ -54,8 +54,63 @@ function makeMockEngineClient(overrides = {}) {
               ip: "203.0.113.88",
               type: "SQL Injection (SQLi)",
               timestamp: "2026-12-02T10:00:05Z",
+              method: "GET",
               endpoint: "/courses",
+              status: 200,
               mitre_id: "T1190",
+              details: "Field 'query' matched SQLi pattern",
+            },
+          ],
+        },
+        ...overrides,
+      };
+    },
+    async fetchMonitorSnapshot() {
+      return {
+        engineOnline: true,
+        engineError: null,
+        portalStatus: {
+          online: true,
+          status_code: 200,
+          url: "http://127.0.0.1:5000/",
+          checked_at: "2026-12-02T10:00:00Z",
+        },
+        summary: {
+          total_requests: 12,
+          flagged_count: 1,
+          per_type_counts: { "SQL Injection (SQLi)": 1 },
+          unique_attacker_ips: 1,
+          blocked_count: 1,
+          dropped_requests_count: 0,
+        },
+        flagged: {
+          count: 1,
+          events: [
+            {
+              severity: "High",
+              ip: "203.0.113.88",
+              type: "SQL Injection (SQLi)",
+              timestamp: "2026-12-02T10:00:05Z",
+              method: "GET",
+              endpoint: "/courses",
+              status: 200,
+              mitre_id: "T1190",
+              details: "Field 'query' matched SQLi pattern",
+            },
+          ],
+        },
+        logs: {
+          count: 1,
+          limit: 100,
+          logs: [
+            {
+              timestamp: "2026-12-02T10:00:05Z",
+              ip: "203.0.113.88",
+              method: "GET",
+              endpoint: "/courses",
+              status: 200,
+              inputs: { query: "' OR 1=1 --" },
+              blocked: false,
             },
           ],
         },
@@ -167,7 +222,7 @@ describe("JECRC SOC Console Phase M2", () => {
     const homeRes = await agent.get("/").expect(200);
     const csp = homeRes.headers["content-security-policy"] || "";
     assert.match(csp, /script-src 'self'/);
-    assert.doesNotMatch(csp, /unsafe-inline/);
+    assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
 
     // Raw XSS payloads must NOT appear unescaped in HTML
     assert.equal(homeRes.text.includes("<script>alert('xss')</script>"), false);
@@ -221,7 +276,83 @@ describe("JECRC SOC Console Phase M2", () => {
     const homeRes = await agent.get("/").expect(200);
     assert.equal(homeRes.text.includes('title="2026-12-02T10:00:05Z"'), true);
     assert.equal(homeRes.text.includes("02 Dec, 10:00:05 UTC"), true);
-    // Unbuilt module cards have no "Open workspace" link and no arrow in launchpad
-    assert.equal(homeRes.text.includes("Open workspace"), false);
+    // Built Live Threat Monitor module has link; unbuilt modules stay "Coming soon" without links
+    assert.equal(homeRes.text.includes('href="/live-monitor"'), true);
+    assert.equal(homeRes.text.includes('href="/triage" class="module-card"'), false);
+  });
+
+  it("renders Live Threat Monitor with empty logs cleanly and escapes XSS payloads in logs/events", async () => {
+    // 1. Unauthenticated /console-api/monitor-data returns 401
+    const unauthApp = createApp({ config: TEST_CONFIG, engineClient: makeMockEngineClient() });
+    const unauthApi = await request(unauthApp).get("/console-api/monitor-data");
+    assert.equal(unauthApi.status, 401);
+
+    // 2. Empty logs state renders cleanly without crashing
+    const emptyClient = makeMockEngineClient({
+      summary: {
+        total_requests: 0,
+        flagged_count: 0,
+        per_type_counts: {},
+        unique_attacker_ips: 0,
+        blocked_count: 0,
+        dropped_requests_count: 0,
+      },
+      flagged: { count: 0, events: [] },
+      logs: { count: 0, limit: 100, logs: [] },
+    });
+    const emptyApp = createApp({ config: TEST_CONFIG, engineClient: emptyClient });
+    const emptyAgent = await loginAgent(emptyApp);
+    const emptyRes = await emptyAgent.get("/live-monitor").expect(200);
+    assert.match(emptyRes.text, /No flagged events found in telemetry/);
+    assert.match(emptyRes.text, /No log entries recorded yet/);
+
+    // 3. XSS payloads in flagged details, endpoint, IP, and telemetry inputs are escaped
+    const xssClient = makeMockEngineClient({
+      flagged: {
+        count: 1,
+        events: [
+          {
+            severity: "High",
+            ip: '<img src=x onerror="alert(1)">',
+            type: "Cross-Site Scripting (XSS)",
+            timestamp: "2026-12-02T10:12:00Z",
+            method: "POST",
+            endpoint: "/apply?bad=<script>alert(2)</script>",
+            status: 200,
+            mitre_id: "T1190",
+            details: "Payload: <script>alert('xss')</script>",
+          },
+        ],
+      },
+      logs: {
+        count: 1,
+        limit: 100,
+        logs: [
+          {
+            timestamp: "2026-12-02T10:12:00Z",
+            ip: '<img src=x onerror="alert(1)">',
+            method: "POST",
+            endpoint: "/apply",
+            status: 200,
+            inputs: { message: "<script>alert('xss')</script>" },
+            blocked: false,
+          },
+        ],
+      },
+    });
+    const xssApp = createApp({ config: TEST_CONFIG, engineClient: xssClient });
+    const xssAgent = await loginAgent(xssApp);
+    const xssRes = await xssAgent.get("/live-monitor").expect(200);
+    assert.equal(xssRes.text.includes("<script>alert('xss')</script>"), false);
+    assert.equal(xssRes.text.includes("<script>alert(2)</script>"), false);
+    assert.equal(xssRes.text.includes('<img src=x onerror="alert(1)">'), false);
+    assert.equal(xssRes.text.includes("&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;"), true);
+    assert.equal(xssRes.text.includes("&lt;img src=x onerror=&#34;alert(1)&#34;&gt;"), true);
+    assert.equal(xssRes.text.includes('src="/vendor/plotly.min.js"'), true);
+
+    const apiMonitor = await xssAgent.get("/console-api/monitor-data").expect(200);
+    assert.equal(apiMonitor.body.engineOnline, true);
+    assert.equal(apiMonitor.body.flaggedEvents.length, 1);
+    assert.equal(apiMonitor.body.recentLogs.length, 1);
   });
 });

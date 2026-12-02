@@ -19,8 +19,8 @@ const MODULES = [
     href: "/live-monitor",
     name: "Live Threat Monitor",
     tag: "SIEM",
-    exists: false,
-    status: "Coming soon",
+    exists: true,
+    status: "Ready",
     description: "Real-time JSONL telemetry stream, threat distribution, and event filtering.",
   },
   {
@@ -294,6 +294,92 @@ function buildDashboardViewModel(snapshot) {
   };
 }
 
+function buildMonitorViewModel(snapshot) {
+  const engineOnline = Boolean(snapshot && snapshot.engineOnline);
+  const portal = (snapshot && snapshot.portalStatus) || null;
+  const summary = (snapshot && snapshot.summary) || null;
+  const rawEvents =
+    snapshot && snapshot.flagged && Array.isArray(snapshot.flagged.events)
+      ? snapshot.flagged.events
+      : [];
+  const rawLogs =
+    snapshot && snapshot.logs && Array.isArray(snapshot.logs.logs)
+      ? snapshot.logs.logs
+      : [];
+
+  const portalOnline = Boolean(engineOnline && portal && portal.online);
+  const portalCheckedAt =
+    engineOnline && portal && portal.checked_at ? String(portal.checked_at) : "";
+  const portalCheckedAtDisplay = portalCheckedAt
+    ? formatUtcTimestamp(portalCheckedAt)
+    : "Unavailable";
+
+  const perTypeCounts =
+    engineOnline && summary && summary.per_type_counts ? summary.per_type_counts : {};
+
+  const flaggedEvents = rawEvents.map((ev) => {
+    const ts = String((ev && ev.timestamp) || "");
+    const sev = String((ev && ev.severity) || "Info");
+    return {
+      type: String((ev && ev.type) || "Unknown"),
+      mitre_id: String((ev && ev.mitre_id) || "N/A"),
+      severity: sev,
+      severityRank: severityRank(sev),
+      badgeClass: severityBadgeClass(sev),
+      ip: String((ev && ev.ip) || "unknown"),
+      timestamp: ts,
+      timestampDisplay: formatUtcTimestamp(ts) || "Unknown",
+      method: String((ev && ev.method) || "GET"),
+      endpoint: String((ev && ev.endpoint) || "/"),
+      status: Number((ev && ev.status) || 0),
+      details: String((ev && ev.details) || ""),
+    };
+  });
+
+  const recentLogs = rawLogs.slice(0, 100).map((entry) => {
+    const ts = String((entry && entry.timestamp) || "");
+    return {
+      timestamp: ts,
+      timestampDisplay: formatUtcTimestamp(ts) || "Unknown",
+      ip: String((entry && entry.ip) || "unknown"),
+      method: String((entry && entry.method) || "GET"),
+      endpoint: String((entry && entry.endpoint) || "/"),
+      status: Number((entry && entry.status) || 0),
+      blocked: Boolean(entry && entry.blocked === true),
+      inputsJson: JSON.stringify((entry && entry.inputs) || {}),
+    };
+  });
+
+  const distinctTypes = [...new Set(flaggedEvents.map((e) => e.type))].sort();
+  const distinctIps = [...new Set(flaggedEvents.map((e) => e.ip))].sort();
+
+  return {
+    engineOnline,
+    engineError: (snapshot && snapshot.engineError) || null,
+    portalOnline,
+    portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
+    portalCheckedAt,
+    portalCheckedAtDisplay,
+    totalRequests: engineOnline && summary ? Number(summary.total_requests || 0) : 0,
+    flaggedCount: engineOnline && summary ? Number(summary.flagged_count || 0) : 0,
+    uniqueAttackers: engineOnline && summary ? Number(summary.unique_attacker_ips || 0) : 0,
+    blockedCount: engineOnline && summary ? Number(summary.blocked_count || 0) : 0,
+    droppedCount:
+      engineOnline && summary ? Number(summary.dropped_requests_count || 0) : 0,
+    perTypeCounts,
+    compromiseCount: Number(perTypeCounts["Possible Account Compromise"] || 0),
+    bruteForceCount: Number(perTypeCounts["Brute Force Attack"] || 0),
+    sqliCount: Number(perTypeCounts["SQL Injection (SQLi)"] || 0),
+    xssCount: Number(perTypeCounts["Cross-Site Scripting (XSS)"] || 0),
+    probingCount: Number(perTypeCounts["Unauthorized Probing / Recon"] || 0),
+    blockedEventCount: Number(perTypeCounts["Blocked Attempt (SOAR Enforced)"] || 0),
+    flaggedEvents,
+    recentLogs,
+    distinctTypes,
+    distinctIps,
+  };
+}
+
 module.exports = {
   MODULES,
   PIPELINE_STEPS,
@@ -301,4 +387,5 @@ module.exports = {
   deriveThreatLevel,
   getNeedsAttention,
   buildDashboardViewModel,
+  buildMonitorViewModel,
 };

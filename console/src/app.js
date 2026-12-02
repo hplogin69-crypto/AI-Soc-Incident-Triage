@@ -18,7 +18,7 @@ const rateLimit = require("express-rate-limit");
 const session = require("express-session");
 const helmet = require("helmet");
 
-const { buildDashboardViewModel, MODULES } = require("./posture");
+const { buildDashboardViewModel, buildMonitorViewModel, MODULES } = require("./posture");
 
 // Precomputed dummy hash to keep failed username checks constant-work against timing leaks
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync("dummy-timing-guard-value", 10);
@@ -40,14 +40,16 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
   app.set("view engine", "ejs");
   app.set("views", path.join(rootDir, "views"));
 
-  // Strict security headers & Content-Security-Policy (no inline scripts/styles, no external CDN)
+  // Strict security headers & Content-Security-Policy:
+  // - scriptSrc remains strictly 'self' (no inline scripts, no external CDN)
+  // - styleSrc allows 'unsafe-inline' solely for Plotly.js chart/modebar style injection
   app.use(
     helmet({
       contentSecurityPolicy: {
         directives: {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
-          styleSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
           fontSrc: ["'self'"],
           imgSrc: ["'self'", "data:"],
           connectSrc: ["'self'"],
@@ -199,12 +201,19 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
     });
   });
 
+  app.get("/live-monitor", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchMonitorSnapshot();
+    const monitorVm = buildMonitorViewModel(snapshot);
+    const csrfToken = generateCsrfToken(req, res, { overwrite: true });
+
+    res.render("live-monitor", {
+      csrfToken,
+      vm: monitorVm,
+      navModules: MODULES,
+    });
+  });
+
   const placeholderDescriptions = {
-    "/live-monitor": {
-      title: "Live Threat Monitor",
-      subtitle: "Real-time JSONL telemetry stream, threat distribution, and event filtering.",
-      plannedPhase: "Phase M3",
-    },
     "/triage": {
       title: "AI Incident Triage",
       subtitle: "Gemini AI root cause analysis, fallback diagnostics, and 1-page PDF report export.",
@@ -250,6 +259,12 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
     const snapshot = await engineClient.fetchHomeSnapshot();
     const viewModel = buildDashboardViewModel(snapshot);
     res.json(viewModel);
+  });
+
+  app.get("/console-api/monitor-data", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchMonitorSnapshot();
+    const monitorVm = buildMonitorViewModel(snapshot);
+    res.json(monitorVm);
   });
 
   app.post("/console-api/clear-logs", requireAuth, doubleCsrfProtection, async (req, res) => {

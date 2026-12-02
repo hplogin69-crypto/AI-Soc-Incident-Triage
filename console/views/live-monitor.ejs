@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include("partials/head", { pageTitle: "Live Threat Monitor — JECRC SOC Console", csrfToken }) %>
+</head>
+<body>
+  <div id="console-shell" class="console-shell">
+    <aside class="sidebar" aria-label="Console Navigation Sidebar">
+      <div class="brand-lockup">
+        <span class="brand-icon">[S]</span>
+        <span>JECRC SOC Console</span>
+      </div>
+      <div>
+        <span class="badge-pill badge-demo">Student Demo Lab</span>
+      </div>
+
+      <div class="badge-pill">
+        <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
+        <span id="nav-portal-label">Portal: <%= vm.portalLabel %></span>
+      </div>
+
+      <nav class="sidebar-nav">
+        <a href="/" class="sidebar-link <%= currentPath === '/' ? 'active' : '' %>">
+          <span>Home</span>
+        </a>
+        <% navModules.forEach(function (mod) { %>
+        <a href="<%= mod.href %>" class="sidebar-link <%= currentPath === mod.href ? 'active' : '' %>">
+          <span><%= mod.name %></span>
+          <% if (!mod.exists) { %>
+          <span class="kpi-meta"><%= mod.status %></span>
+          <% } %>
+        </a>
+        <% }); %>
+      </nav>
+
+      <div class="sidebar-controls">
+        <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm full-width">Refresh</button>
+        <label class="toggle-label" for="toggle-auto-refresh">
+          <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+          <span class="switch-track" aria-hidden="true"></span>
+          <span>Auto-Refresh (5s)</span>
+        </label>
+        <button type="button" id="btn-open-clear-modal" class="btn btn-danger btn-sm full-width">Clear Logs</button>
+        <span id="refresh-feedback" class="kpi-meta mono"></span>
+        <form method="POST" action="/logout">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+          <button type="submit" class="btn btn-secondary btn-sm full-width">Logout (<%= currentUser %>)</button>
+        </form>
+      </div>
+    </aside>
+
+    <main class="inner-main">
+      <div class="inner-topbar">
+        <button type="button" id="btn-toggle-sidebar" class="btn btn-secondary btn-sm">Toggle Sidebar</button>
+        <span class="kpi-meta mono ts-nowrap" id="mon-checked-at" title="<%= vm.portalCheckedAt %>">
+          Portal check: <%= vm.portalCheckedAtDisplay %>
+        </span>
+      </div>
+
+      <div id="engine-offline-banner" class="alert-banner alert-offline <%= vm.engineOnline ? 'hidden' : '' %>" role="status">
+        <span id="engine-offline-text"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></span>
+        <span class="mono">Run: venv\Scripts\activate then python -m uvicorn engine_api:app --host 127.0.0.1 --port 8000</span>
+      </div>
+
+      <div class="monitor-header">
+        <div>
+          <div class="section-kicker">SIEM WORKSPACE</div>
+          <h1 class="section-title">Live Threat Monitor</h1>
+        </div>
+        <div class="kpi-meta mono" id="mon-blocked-note">
+          SOAR Mitigated Events: <span id="mon-blocked-event-count"><%= vm.blockedEventCount %></span> &bull;
+          Blocked Requests: <span id="mon-dropped-count"><%= vm.droppedCount %></span>
+        </div>
+      </div>
+
+      <!-- Summary KPI Cards -->
+      <section class="monitor-kpi-row" aria-label="Telemetry KPIs">
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Total Requests</div>
+          <div id="mon-total-requests" class="kpi-value mono"><%= vm.totalRequests %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Flagged Threats</div>
+          <div id="mon-flagged-count" class="kpi-value mono"><%= vm.flaggedCount %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Unique Attacker IPs</div>
+          <div id="mon-unique-ips" class="kpi-value mono"><%= vm.uniqueAttackers %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Active Blocked IPs</div>
+          <div id="mon-blocked-ips" class="kpi-value mono"><%= vm.blockedCount %></div>
+        </article>
+      </section>
+
+      <!-- Per-Vector KPI Breakdown -->
+      <section class="monitor-vector-row" aria-label="Per-Vector Breakdown">
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Compromise (T1078)</div>
+          <div id="mon-vec-compromise" class="kpi-value mono"><%= vm.compromiseCount %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Brute Force (T1110)</div>
+          <div id="mon-vec-bruteforce" class="kpi-value mono"><%= vm.bruteForceCount %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">SQLi (T1190)</div>
+          <div id="mon-vec-sqli" class="kpi-value mono"><%= vm.sqliCount %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">XSS (T1190)</div>
+          <div id="mon-vec-xss" class="kpi-value mono"><%= vm.xssCount %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Probing (T1595)</div>
+          <div id="mon-vec-probing" class="kpi-value mono"><%= vm.probingCount %></div>
+        </article>
+      </section>
+
+      <!-- Tabs -->
+      <div class="tab-bar" role="tablist" aria-label="Monitor Views">
+        <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab-target="tab-charts">Charts</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="tab-flagged">
+          Flagged Events (<span id="tab-flagged-badge"><%= vm.flaggedEvents.length %></span>)
+        </button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="tab-telemetry">
+          Live Telemetry (<span id="tab-telemetry-badge"><%= vm.recentLogs.length %></span>)
+        </button>
+      </div>
+
+      <!-- Tab Panel 1: Charts -->
+      <section id="tab-charts" class="tab-panel" role="tabpanel">
+        <div id="charts-empty-state" class="empty-state <%= vm.engineOnline && vm.flaggedEvents.length > 0 ? 'hidden' : '' %>">
+          <% if (!vm.engineOnline) { %>
+            <%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %>
+          <% } else { %>
+            No flagged threat events in the log stream yet. Run the attack simulator to generate detections.
+          <% } %>
+        </div>
+
+        <div id="charts-grid" class="charts-grid <%= !vm.engineOnline || vm.flaggedEvents.length === 0 ? 'hidden' : '' %>">
+          <article class="chart-card">
+            <h3>Attack Vector Distribution (by Type &amp; MITRE ID)</h3>
+            <div id="chart-vector-donut" class="plotly-host"></div>
+          </article>
+          <article class="chart-card">
+            <h3>Threat Timeline</h3>
+            <div id="chart-threat-timeline" class="plotly-host"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Tab Panel 2: Flagged Events -->
+      <section id="tab-flagged" class="tab-panel hidden" role="tabpanel">
+        <div class="filter-bar">
+          <div class="filter-field">
+            <label for="filter-type">Filter by Threat Type</label>
+            <select id="filter-type">
+              <option value="">All Threat Types</option>
+              <% vm.distinctTypes.forEach(function (t) { %>
+              <option value="<%= t %>"><%= t %></option>
+              <% }); %>
+            </select>
+          </div>
+          <div class="filter-field">
+            <label for="filter-ip">Filter by Attacker IP</label>
+            <input id="filter-ip" type="text" placeholder="e.g. 203.0.113.88" list="flagged-ip-options" />
+            <datalist id="flagged-ip-options">
+              <% vm.distinctIps.forEach(function (ip) { %>
+              <option value="<%= ip %>"></option>
+              <% }); %>
+            </datalist>
+          </div>
+          <button type="button" id="btn-reset-filters" class="btn btn-secondary btn-sm">Reset Filters</button>
+          <span id="flagged-filter-count" class="kpi-meta mono">
+            Showing <%= vm.flaggedEvents.length %> of <%= vm.flaggedEvents.length %>
+          </span>
+        </div>
+
+        <div class="table-card">
+          <div class="table-scroll">
+            <table class="soc-table">
+              <thead>
+                <tr>
+                  <th><button type="button" class="sort-btn" data-sort-key="type">Type</button></th>
+                  <th><button type="button" class="sort-btn" data-sort-key="mitre_id">MITRE ID</button></th>
+                  <th><button type="button" class="sort-btn" data-sort-key="severityRank">Severity</button></th>
+                  <th><button type="button" class="sort-btn" data-sort-key="ip">Attacker IP</button></th>
+                  <th><button type="button" class="sort-btn" data-sort-key="timestamp">Timestamp</button></th>
+                  <th><button type="button" class="sort-btn" data-sort-key="method">Method</button></th>
+                  <th><button type="button" class="sort-btn" data-sort-key="endpoint">Endpoint</button></th>
+                  <th><button type="button" class="sort-btn" data-sort-key="status">Status</button></th>
+                  <th>Evidence</th>
+                </tr>
+              </thead>
+              <tbody id="flagged-table-body">
+                <% if (!vm.engineOnline) { %>
+                <tr><td colspan="9" class="empty-state"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></td></tr>
+                <% } else if (vm.flaggedEvents.length === 0) { %>
+                <tr><td colspan="9" class="empty-state">No flagged events found in telemetry.</td></tr>
+                <% } else { %>
+                  <% vm.flaggedEvents.forEach(function (ev) { %>
+                  <tr>
+                    <td><%= ev.type %></td>
+                    <td class="mono"><%= ev.mitre_id %></td>
+                    <td><span class="sev-badge <%= ev.badgeClass %>"><%= ev.severity %></span></td>
+                    <td class="mono"><%= ev.ip %></td>
+                    <td class="mono ts-nowrap" title="<%= ev.timestamp %>"><%= ev.timestampDisplay %></td>
+                    <td class="mono"><%= ev.method %></td>
+                    <td class="mono"><%= ev.endpoint %></td>
+                    <td class="mono"><%= ev.status %></td>
+                    <td class="evidence-cell"><%= ev.details %></td>
+                  </tr>
+                  <% }); %>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab Panel 3: Live Telemetry (Latest 100) -->
+      <section id="tab-telemetry" class="tab-panel hidden" role="tabpanel">
+        <div class="table-card">
+          <div class="table-scroll">
+            <table class="soc-table">
+              <thead>
+                <tr>
+                  <th>Timestamp</th>
+                  <th>IP Address</th>
+                  <th>Method</th>
+                  <th>Endpoint</th>
+                  <th>Status</th>
+                  <th>Blocked</th>
+                  <th>Inputs Telemetry</th>
+                </tr>
+              </thead>
+              <tbody id="telemetry-table-body">
+                <% if (!vm.engineOnline) { %>
+                <tr><td colspan="7" class="empty-state"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></td></tr>
+                <% } else if (vm.recentLogs.length === 0) { %>
+                <tr><td colspan="7" class="empty-state">No log entries recorded yet.</td></tr>
+                <% } else { %>
+                  <% vm.recentLogs.forEach(function (entry) { %>
+                  <tr>
+                    <td class="mono ts-nowrap" title="<%= entry.timestamp %>"><%= entry.timestampDisplay %></td>
+                    <td class="mono"><%= entry.ip %></td>
+                    <td class="mono"><%= entry.method %></td>
+                    <td class="mono"><%= entry.endpoint %></td>
+                    <td class="mono"><%= entry.status %></td>
+                    <td>
+                      <% if (entry.blocked) { %>
+                      <span class="sev-badge sev-critical">Blocked</span>
+                      <% } else { %>
+                      <span class="sev-badge sev-info">Allowed</span>
+                      <% } %>
+                    </td>
+                    <td class="inputs-cell mono"><%= entry.inputsJson %></td>
+                  </tr>
+                  <% }); %>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <%- include("partials/clear-modal") %>
+  <script src="/vendor/plotly.min.js" defer></script>
+  <script src="/js/live-monitor.js" defer></script>
+</body>
+</html>
