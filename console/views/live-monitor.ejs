@@ -9,22 +9,29 @@
 
     <main class="inner-main">
       <div class="inner-topbar">
-        <button
-          type="button"
-          id="btn-toggle-sidebar"
-          class="btn-icon-toggle"
-          aria-label="Toggle navigation sidebar"
-          aria-expanded="true"
-          aria-controls="console-sidebar"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-            <line x1="9" y1="3" x2="9" y2="21"></line>
-          </svg>
-        </button>
-        <span class="kpi-meta mono ts-nowrap" id="mon-checked-at" title="<%= vm.portalCheckedAt %>">
-          Portal check: <%= vm.portalCheckedAtDisplay %>
-        </span>
+        <div class="inner-topbar-left">
+          <button
+            type="button"
+            id="btn-toggle-sidebar"
+            class="btn-icon-toggle"
+            aria-label="Toggle navigation sidebar"
+            aria-expanded="true"
+            aria-controls="console-sidebar"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+          </button>
+          <span class="badge-pill">
+            <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
+            <span id="nav-portal-label">Portal: <%= vm.portalLabel %></span>
+          </span>
+        </div>
+
+        <div class="inner-topbar-right">
+          <%- include("partials/user-menu") %>
+        </div>
       </div>
 
       <div id="engine-offline-banner" class="alert-banner alert-offline <%= vm.engineOnline ? 'hidden' : '' %>" role="status">
@@ -36,10 +43,21 @@
         <div>
           <div class="section-kicker">SIEM WORKSPACE</div>
           <h1 class="section-title">Live Threat Monitor</h1>
+          <div class="kpi-meta mono" id="mon-blocked-note">
+            SOAR Mitigated Events: <span id="mon-blocked-event-count"><%= vm.blockedEventCount %></span> &bull;
+            Blocked Requests: <span id="mon-dropped-count"><%= vm.droppedCount %></span>
+          </div>
         </div>
-        <div class="kpi-meta mono" id="mon-blocked-note">
-          SOAR Mitigated Events: <span id="mon-blocked-event-count"><%= vm.blockedEventCount %></span> &bull;
-          Blocked Requests: <span id="mon-dropped-count"><%= vm.droppedCount %></span>
+        <div class="live-controls-bar">
+          <span class="kpi-meta mono ts-nowrap" id="mon-updated-at" title="<%= vm.updatedAtRaw %>">
+            Updated <%= vm.updatedAtTimeOnly %>
+          </span>
+          <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
+          <label class="toggle-label" for="toggle-auto-refresh" title="Toggle live polling every 5 seconds">
+            <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+            <span class="switch-track" aria-hidden="true"></span>
+            <span>Live</span>
+          </label>
         </div>
       </div>
 

@@ -387,4 +387,59 @@ describe("JECRC SOC Console Phase M2", () => {
       assert.equal(res.text.includes(">Toggle Sidebar<"), false);
     }
   });
+
+  it("places Logout only inside CSRF-protected user menu, moves Reset demo logs to Demo tools modal, and renders header on empty log", async () => {
+    const emptyClient = makeMockEngineClient({
+      summary: {
+        total_requests: 0,
+        flagged_count: 0,
+        per_type_counts: {},
+        unique_attacker_ips: 0,
+        blocked_count: 0,
+        dropped_requests_count: 0,
+      },
+      flagged: { count: 0, events: [] },
+      logs: { count: 0, limit: 100, logs: [] },
+    });
+    const app = createApp({ config: TEST_CONFIG, engineClient: emptyClient });
+    const agent = await loginAgent(app);
+
+    // 1. Home header with empty log
+    const homeRes = await agent.get("/").expect(200);
+    assert.equal(homeRes.text.includes('id="btn-user-menu"'), true);
+    assert.equal(homeRes.text.includes(">AN<"), true); // Initials for "analyst"
+    assert.equal(homeRes.text.includes('aria-haspopup="true"'), true);
+    assert.equal(homeRes.text.includes('id="btn-mobile-nav"'), true);
+    assert.equal(homeRes.text.includes('id="btn-refresh"'), false); // Refresh only on live-data pages
+    assert.equal(homeRes.text.includes("Clear Logs"), false);
+
+    // Logout appears exactly once and strictly inside #user-menu-dropdown using POST + _csrf
+    const logoutMatches = homeRes.text.match(/action="\/logout"/g) || [];
+    assert.equal(logoutMatches.length, 1);
+    const userMenuSection = homeRes.text.split('id="user-menu-dropdown"')[1].split("</header>")[0];
+    assert.match(userMenuSection, /method="POST"\s+action="\/logout"/);
+    assert.match(userMenuSection, /name="_csrf"/);
+
+    // Demo tools & confirmation dialog warning copy
+    assert.equal(homeRes.text.includes('id="btn-demo-tools"'), true);
+    assert.equal(homeRes.text.includes("Reset demo logs"), true);
+    assert.match(homeRes.text, /deletes the current log file.*cannot be undone/i);
+    assert.equal(userMenuSection.includes("Reset demo logs"), false); // Never adjacent to Logout
+
+    // 2. Live Monitor header & sidebar controls
+    const monRes = await agent.get("/live-monitor").expect(200);
+    assert.equal(monRes.text.includes('id="btn-refresh"'), true);
+    assert.equal(monRes.text.includes('id="toggle-auto-refresh"'), true);
+    assert.match(monRes.text, /Updated \d{2}:\d{2}:\d{2} IST/);
+
+    const sidebarHtml = monRes.text.split('id="console-sidebar"')[1].split("</aside>")[0];
+    assert.equal(sidebarHtml.includes('action="/logout"'), false);
+    assert.equal(sidebarHtml.includes('id="btn-demo-tools"'), true);
+
+    // 3. Forged POST /logout rejected without CSRF; valid CSRF succeeds
+    await agent.post("/logout").type("form").send({}).expect(403);
+    const monFresh = await agent.get("/live-monitor").expect(200);
+    const logoutCsrf = extractCsrfToken(monFresh.text);
+    await agent.post("/logout").type("form").send({ _csrf: logoutCsrf }).expect(303).expect("Location", "/login");
+  });
 });

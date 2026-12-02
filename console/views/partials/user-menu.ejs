@@ -1,0 +1,23 @@
+<div class="dropdown-wrap" data-menu-root>
+  <button
+    type="button"
+    id="btn-user-menu"
+    class="user-avatar-btn"
+    aria-haspopup="true"
+    aria-expanded="false"
+    aria-controls="user-menu-dropdown"
+    aria-label="User account menu for <%= currentUser %>"
+  >
+    <span class="user-initials"><%= userInitials %></span>
+  </button>
+  <div id="user-menu-dropdown" class="dropdown-menu hidden" role="menu" aria-labelledby="btn-user-menu">
+    <div class="dropdown-header">
+      <span class="kpi-meta">Signed in as</span>
+      <strong class="mono"><%= currentUser %></strong>
+    </div>
+    <form method="POST" action="/logout">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+      <button type="submit" class="dropdown-item dropdown-item-danger" role="menuitem">Logout</button>
+    </form>
+  </div>
+</div>

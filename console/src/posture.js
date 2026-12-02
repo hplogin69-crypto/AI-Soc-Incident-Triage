@@ -3,7 +3,12 @@
  * Never fabricates metrics or hardcoded model versions.
  */
 
-const { DEFAULT_TIMEZONE, formatDisplayTimestamp, getZoneAbbreviation } = require("../public/js/time-format");
+const {
+  DEFAULT_TIMEZONE,
+  formatDisplayTimestamp,
+  formatTimeOnly,
+  getZoneAbbreviation,
+} = require("../public/js/time-format");
 
 const SEVERITY_RANK = {
   critical: 4,
@@ -245,11 +250,16 @@ function buildDashboardViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
       ? formatDisplayTimestamp(lastDetectionRaw, timeZone)
       : "No detections yet";
 
+  const updatedRaw = portalCheckedRaw || new Date().toISOString();
+  const updatedTimeDisplay = formatTimeOnly(updatedRaw, timeZone);
+
   return {
     engineOnline,
     engineError: (snapshot && snapshot.engineError) || null,
     consoleTimezone: timeZone,
     timeZoneAbbr: getZoneAbbreviation(timeZone),
+    updatedAtRaw: updatedRaw,
+    updatedAtTimeOnly: updatedTimeDisplay,
     portalOnline,
     portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
     portalCheckedAt: portalCheckedRaw,
@@ -335,11 +345,16 @@ function buildMonitorViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
   const distinctTypes = [...new Set(flaggedEvents.map((e) => e.type))].sort();
   const distinctIps = [...new Set(flaggedEvents.map((e) => e.ip))].sort();
 
+  const updatedRaw = portalCheckedAt || new Date().toISOString();
+  const updatedTimeDisplay = formatTimeOnly(updatedRaw, timeZone);
+
   return {
     engineOnline,
     engineError: (snapshot && snapshot.engineError) || null,
     consoleTimezone: timeZone,
     timeZoneAbbr: getZoneAbbreviation(timeZone),
+    updatedAtRaw: updatedRaw,
+    updatedAtTimeOnly: updatedTimeDisplay,
     portalOnline,
     portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
     portalCheckedAt,

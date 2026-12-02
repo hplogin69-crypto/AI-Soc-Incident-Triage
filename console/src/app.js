@@ -96,9 +96,21 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
       req.headers["x-csrf-token"] || (req.body && req.body._csrf),
   });
 
-  // Expose session, path, and timezone config safely to every rendered page
+  function getUserInitials(username) {
+    const clean = String(username || "").trim();
+    if (!clean) return "SO";
+    const parts = clean.split(/[\s._-]+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return clean.slice(0, 2).toUpperCase();
+  }
+
+  // Expose session, path, initials, and timezone config safely to every rendered page
   app.use((req, res, next) => {
-    res.locals.currentUser = req.session && req.session.user ? req.session.user.username : null;
+    const username = req.session && req.session.user ? req.session.user.username : null;
+    res.locals.currentUser = username;
+    res.locals.userInitials = getUserInitials(username);
     res.locals.currentPath = req.path;
     res.locals.consoleTimezone = config.consoleTimezone || "Asia/Kolkata";
     next();

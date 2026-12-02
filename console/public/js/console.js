@@ -18,6 +18,13 @@
     return isoStr || "";
   }
 
+  function formatTimeOnly(isoStr) {
+    if (window.JecrcTimeFormat && typeof window.JecrcTimeFormat.formatTimeOnly === "function") {
+      return window.JecrcTimeFormat.formatTimeOnly(isoStr, getConsoleTimeZone());
+    }
+    return isoStr || "";
+  }
+
   function getCsrfToken() {
     var meta = document.querySelector('meta[name="csrf-token"]');
     return meta ? meta.getAttribute("content") || "" : "";
@@ -420,6 +427,84 @@
     });
   }
 
+  function initDropdownMenus() {
+    var roots = Array.prototype.slice.call(document.querySelectorAll("[data-menu-root]"));
+    if (!roots.length) {
+      return;
+    }
+
+    function closeAll(restoreTrigger) {
+      roots.forEach(function (root) {
+        var btn = root.querySelector("button[aria-controls]");
+        var menuId = btn ? btn.getAttribute("aria-controls") : null;
+        var menu = menuId ? document.getElementById(menuId) : null;
+        var wasOpen = menu && !menu.classList.contains("hidden");
+        if (menu) menu.classList.add("hidden");
+        if (btn) btn.setAttribute("aria-expanded", "false");
+        if (wasOpen && restoreTrigger && btn) {
+          btn.focus();
+        }
+      });
+    }
+
+    roots.forEach(function (root) {
+      var btn = root.querySelector("button[aria-controls]");
+      var menuId = btn ? btn.getAttribute("aria-controls") : null;
+      var menu = menuId ? document.getElementById(menuId) : null;
+      if (!btn || !menu) return;
+
+      btn.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        var willOpen = menu.classList.contains("hidden");
+        closeAll(false);
+        if (willOpen) {
+          menu.classList.remove("hidden");
+          btn.setAttribute("aria-expanded", "true");
+          var firstItem = menu.querySelector('[role="menuitem"]');
+          if (firstItem && ev.detail === 0) {
+            firstItem.focus();
+          }
+        }
+      });
+
+      menu.addEventListener("keydown", function (ev) {
+        var items = Array.prototype.slice.call(menu.querySelectorAll('[role="menuitem"]'));
+        if (!items.length) return;
+        var idx = items.indexOf(document.activeElement);
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          items[(idx + 1) % items.length].focus();
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          items[(idx - 1 + items.length) % items.length].focus();
+        }
+      });
+
+      // Close mobile anchor dropdown after choosing a section link
+      var links = menu.querySelectorAll("a[href^='#']");
+      links.forEach(function (a) {
+        a.addEventListener("click", function () {
+          closeAll(false);
+        });
+      });
+    });
+
+    document.addEventListener("click", function (ev) {
+      var insideAny = roots.some(function (root) {
+        return root.contains(ev.target);
+      });
+      if (!insideAny) {
+        closeAll(false);
+      }
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") {
+        closeAll(true);
+      }
+    });
+  }
+
   function initClearLogsModal() {
     var openBtn = document.getElementById("btn-open-clear-modal");
     var modal = document.getElementById("clear-logs-modal");
@@ -431,18 +516,34 @@
       return;
     }
 
+    function closeModal() {
+      modal.classList.add("hidden");
+      openBtn.focus();
+    }
+
     openBtn.addEventListener("click", function () {
+      var demoMenu = document.getElementById("demo-tools-menu");
+      var demoBtn = document.getElementById("btn-demo-tools");
+      if (demoMenu) demoMenu.classList.add("hidden");
+      if (demoBtn) demoBtn.setAttribute("aria-expanded", "false");
       if (modalStatus) {
         modalStatus.textContent = "";
       }
       modal.classList.remove("hidden");
+      if (cancelBtn) {
+        cancelBtn.focus();
+      }
     });
 
     if (cancelBtn) {
-      cancelBtn.addEventListener("click", function () {
-        modal.classList.add("hidden");
-      });
+      cancelBtn.addEventListener("click", closeModal);
     }
+
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && !modal.classList.contains("hidden")) {
+        closeModal();
+      }
+    });
 
     if (confirmBtn) {
       confirmBtn.addEventListener("click", async function () {
@@ -460,7 +561,7 @@
           var body = await res.json();
           if (!res.ok) {
             if (modalStatus) {
-              modalStatus.textContent = body.error || "Failed to clear logs.";
+              modalStatus.textContent = body.error || "Failed to reset logs.";
             }
             return;
           }
@@ -480,6 +581,7 @@
   window.JecrcConsole = {
     getConsoleTimeZone: getConsoleTimeZone,
     formatDisplayTimestamp: formatDisplayTimestamp,
+    formatTimeOnly: formatTimeOnly,
     formatUtcTimestamp: formatDisplayTimestamp,
     getCsrfToken: getCsrfToken,
     updateText: updateText,
@@ -491,6 +593,7 @@
     initScrollReveal();
     initRefreshAndAutoRefresh();
     initSidebarToggle();
+    initDropdownMenus();
     initClearLogsModal();
   });
 })();

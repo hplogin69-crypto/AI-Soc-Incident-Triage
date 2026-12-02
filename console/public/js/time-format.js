@@ -150,12 +150,34 @@
     );
   }
 
+  /**
+   * Formats an ISO timestamp string into time-only "HH:MM:SS <ZONE>" (e.g. "18:42:50 IST").
+   */
+  function formatTimeOnly(isoStr, timeZone) {
+    if (!isoStr || typeof isoStr !== "string") {
+      return "";
+    }
+    var trimmed = isoStr.trim();
+    if (!trimmed) {
+      return "";
+    }
+    var dt = new Date(trimmed);
+    if (Number.isNaN(dt.getTime())) {
+      return trimmed;
+    }
+    var zone = resolveTimeZone(timeZone);
+    var parts = extractParts(dt, zone);
+    var abbr = getZoneAbbreviation(zone, dt);
+    return parts.hour + ":" + parts.minute + ":" + parts.second + " " + abbr;
+  }
+
   return {
     DEFAULT_TIMEZONE: DEFAULT_TIMEZONE,
     isValidTimeZone: isValidTimeZone,
     resolveTimeZone: resolveTimeZone,
     getZoneAbbreviation: getZoneAbbreviation,
     formatDisplayTimestamp: formatDisplayTimestamp,
+    formatTimeOnly: formatTimeOnly,
     formatPlotlyLocalTime: formatPlotlyLocalTime,
   };
 });

@@ -6,11 +6,13 @@
 <body>
   <header class="top-nav">
     <div class="top-nav-inner">
-      <a href="/" class="brand-lockup brand-link" aria-label="JECRC SOC Console, go to Home">
-        <span class="brand-icon">[S]</span>
-        <span>JECRC SOC Console</span>
+      <div class="header-left">
+        <a href="/" class="brand-lockup brand-link" aria-label="JECRC SOC Console, go to Home">
+          <span class="brand-icon">[S]</span>
+          <span>JECRC SOC Console</span>
+        </a>
         <span class="badge-pill badge-demo">Student Demo Lab</span>
-      </a>
+      </div>
 
       <nav class="top-nav-links" aria-label="Primary Sections">
         <a href="#overview">Overview</a>
@@ -20,22 +22,38 @@
       </nav>
 
       <div class="top-nav-actions">
+        <div class="dropdown-wrap mobile-nav-wrap" data-menu-root>
+          <button
+            type="button"
+            id="btn-mobile-nav"
+            class="btn btn-secondary btn-sm"
+            aria-haspopup="true"
+            aria-expanded="false"
+            aria-controls="mobile-nav-dropdown"
+            aria-label="Open section navigation menu"
+          >
+            Sections
+          </button>
+          <div id="mobile-nav-dropdown" class="dropdown-menu hidden" role="menu" aria-labelledby="btn-mobile-nav">
+            <a href="#overview" class="dropdown-item" role="menuitem">Overview</a>
+            <a href="#system-health" class="dropdown-item" role="menuitem">System Health</a>
+            <a href="#modules" class="dropdown-item" role="menuitem">Modules</a>
+            <a href="#workflow" class="dropdown-item" role="menuitem">Workflow</a>
+          </div>
+        </div>
+
         <span class="badge-pill">
           <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
           <span id="nav-portal-label">Portal: <%= vm.portalLabel %></span>
         </span>
-        <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
-        <label class="toggle-label" for="toggle-auto-refresh">
+
+        <label class="toggle-label" for="toggle-auto-refresh" title="Toggle live polling every 5 seconds">
           <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
           <span class="switch-track" aria-hidden="true"></span>
-          <span>Auto-Refresh</span>
+          <span>Live</span>
         </label>
-        <button type="button" id="btn-open-clear-modal" class="btn btn-danger btn-sm">Clear Logs</button>
-        <span id="refresh-feedback" class="kpi-meta mono"></span>
-        <form method="POST" action="/logout">
-          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
-          <button type="submit" class="btn btn-secondary btn-sm">Logout (<%= currentUser %>)</button>
-        </form>
+
+        <%- include("partials/user-menu") %>
       </div>
     </div>
   </header>
@@ -239,6 +257,11 @@
         <% }); %>
       </div>
     </section>
+
+    <footer class="demo-footer">
+      <span class="kpi-meta">JECRC SOC Console &bull; Student Demo Lab</span>
+      <%- include("partials/demo-tools") %>
+    </footer>
   </main>
 
   <%- include("partials/clear-modal") %>

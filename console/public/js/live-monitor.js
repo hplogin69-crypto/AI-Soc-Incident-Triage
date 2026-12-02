@@ -126,10 +126,15 @@
       utils.updateText("mon-dropped-count", String(vm.droppedCount));
       utils.updateText("tab-flagged-badge", String((vm.flaggedEvents || []).length));
       utils.updateText("tab-telemetry-badge", String((vm.recentLogs || []).length));
-      utils.updateText("mon-checked-at", "Portal check: " + (vm.portalCheckedAtDisplay || "Unavailable"));
+      var updatedStr =
+        vm.updatedAtTimeOnly ||
+        (utils.formatTimeOnly ? utils.formatTimeOnly(vm.updatedAtRaw) : "");
+      if (updatedStr) {
+        utils.updateText("mon-updated-at", "Updated " + updatedStr);
+      }
     }
     if (utils.updateTitle) {
-      utils.updateTitle("mon-checked-at", vm.portalCheckedAt || "");
+      utils.updateTitle("mon-updated-at", vm.updatedAtRaw || "");
     }
 
     var banner = document.getElementById("engine-offline-banner");
