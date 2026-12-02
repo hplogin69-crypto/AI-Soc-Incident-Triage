@@ -1,7 +1,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="console-timezone" content="<%= typeof consoleTimezone !== 'undefined' ? consoleTimezone : 'Asia/Kolkata' %>" />
 <% if (typeof csrfToken !== "undefined" && csrfToken) { %>
 <meta name="csrf-token" content="<%= csrfToken %>" />
 <% } %>
 <title><%= pageTitle %></title>
 <link rel="stylesheet" href="/css/console.css" />
+<script src="/js/time-format.js" defer></script>

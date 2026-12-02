@@ -12,7 +12,8 @@ const request = require("supertest");
 const { loadConfig } = require("../src/config");
 const { createApp } = require("../src/app");
 const { createEngineClient } = require("../src/engineClient");
-const { deriveThreatLevel, formatUtcTimestamp, getNeedsAttention } = require("../src/posture");
+const { deriveThreatLevel, formatDisplayTimestamp, getNeedsAttention } = require("../src/posture");
+const { formatPlotlyLocalTime } = require("../public/js/time-format");
 
 const TEST_PASSWORD = "UnitTest!Password#2026";
 const TEST_CONFIG = {
@@ -23,6 +24,7 @@ const TEST_CONFIG = {
   sessionSecret: "unit-test-session-secret-0123456789abcdef0123456789abcdef",
   consoleUser: "analyst",
   consolePasswordHash: bcrypt.hashSync(TEST_PASSWORD, 8),
+  consoleTimezone: "Asia/Kolkata",
 };
 
 function makeMockEngineClient(overrides = {}) {
@@ -251,8 +253,10 @@ describe("JECRC SOC Console Phase M2", () => {
     assert.match(homeRes.text, /Not run yet/);
   });
 
-  it("groups Needs attention by IP+type, caps at 3 rows, formats UTC timestamps, and hides links for unbuilt modules", async () => {
-    assert.equal(formatUtcTimestamp("2026-12-02T12:36:01Z"), "02 Dec, 12:36:01 UTC");
+  it("formats IST timestamps (including midnight rollover), groups Needs attention, and hides links for unbuilt modules", async () => {
+    assert.equal(formatDisplayTimestamp("2026-12-02T13:12:50Z", "Asia/Kolkata"), "02 Dec, 18:42:50 IST");
+    assert.equal(formatDisplayTimestamp("2026-12-02T18:30:00Z", "Asia/Kolkata"), "03 Dec, 00:00:00 IST");
+    assert.equal(formatPlotlyLocalTime("2026-12-02T18:30:00Z", "Asia/Kolkata"), "2026-12-03 00:00:00");
     assert.equal(deriveThreatLevel([], true).label, "Low");
     assert.equal(deriveThreatLevel([{ severity: "Medium" }], true).label, "Elevated");
     assert.equal(deriveThreatLevel([{ severity: "High" }], true).label, "High");
@@ -260,22 +264,22 @@ describe("JECRC SOC Console Phase M2", () => {
 
     const grouped = getNeedsAttention([
       { severity: "High", ip: "203.0.113.88", type: "SQL Injection (SQLi)", timestamp: "2026-12-02T10:00:00Z" },
-      { severity: "High", ip: "203.0.113.88", type: "SQL Injection (SQLi)", timestamp: "2026-12-02T10:05:00Z" },
+      { severity: "High", ip: "203.0.113.88", type: "SQL Injection (SQLi)", timestamp: "2026-12-02T13:12:50Z" },
       { severity: "Critical", ip: "198.51.100.42", type: "Possible Account Compromise", timestamp: "2026-12-02T10:01:00Z" },
       { severity: "High", ip: "192.0.2.77", type: "Cross-Site Scripting (XSS)", timestamp: "2026-12-02T10:02:00Z" },
       { severity: "Medium", ip: "198.51.100.199", type: "Unauthorized Probing / Recon", timestamp: "2026-12-02T10:03:00Z" },
-    ]);
+    ], 3, "Asia/Kolkata");
     assert.equal(grouped.length, 3);
     assert.equal(grouped[0].ip, "198.51.100.42");
     assert.equal(grouped[1].ip, "203.0.113.88");
     assert.equal(grouped[1].count, 2);
-    assert.equal(grouped[1].timestampDisplay, "02 Dec, 10:05:00 UTC");
+    assert.equal(grouped[1].timestampDisplay, "02 Dec, 18:42:50 IST");
 
     const app = createApp({ config: TEST_CONFIG, engineClient: makeMockEngineClient() });
     const agent = await loginAgent(app);
     const homeRes = await agent.get("/").expect(200);
     assert.equal(homeRes.text.includes('title="2026-12-02T10:00:05Z"'), true);
-    assert.equal(homeRes.text.includes("02 Dec, 10:00:05 UTC"), true);
+    assert.equal(homeRes.text.includes("02 Dec, 15:30:05 IST"), true);
     // Built Live Threat Monitor module has link; unbuilt modules stay "Coming soon" without links
     assert.equal(homeRes.text.includes('href="/live-monitor"'), true);
     assert.equal(homeRes.text.includes('href="/triage" class="module-card"'), false);

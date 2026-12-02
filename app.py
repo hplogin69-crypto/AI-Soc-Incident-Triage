@@ -209,8 +209,12 @@ DUMMY_APPLICATIONS = [
 @app.before_request
 def initialize_request_telemetry():
     """Initializes per-request telemetry data container and enforces SOAR quarantine."""
-    # Skip processing static assets and favicon
-    if request.path.startswith("/static/") or request.path == "/favicon.ico":
+    # Skip processing static assets, favicon, and unlogged health check
+    if (
+        request.path.startswith("/static/")
+        or request.path == "/favicon.ico"
+        or request.path == "/healthz"
+    ):
         return None
 
     g.telemetry_inputs = {}
@@ -266,8 +270,12 @@ def write_telemetry_log(response):
     Skips static assets (/static/) and /favicon.ico.
     Includes 'blocked' boolean field (default False).
     """
-    # Skip logging static assets and favicon noise
-    if request.path.startswith("/static/") or request.path == "/favicon.ico":
+    # Skip logging static assets, favicon noise, and unlogged health check
+    if (
+        request.path.startswith("/static/")
+        or request.path == "/favicon.ico"
+        or request.path == "/healthz"
+    ):
         return response
 
     try:
@@ -307,6 +315,12 @@ def write_telemetry_log(response):
 # ==============================================================================
 # Routes & Controllers
 # ==============================================================================
+
+@app.route("/healthz", methods=["GET"])
+def healthz():
+    """Lightweight unlogged health endpoint for local monitoring probes."""
+    return "ok", 200, {"Content-Type": "text/plain; charset=utf-8"}
+
 
 @app.route("/")
 def index():

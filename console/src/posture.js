@@ -3,6 +3,8 @@
  * Never fabricates metrics or hardcoded model versions.
  */
 
+const { DEFAULT_TIMEZONE, formatDisplayTimestamp, getZoneAbbreviation } = require("../public/js/time-format");
+
 const SEVERITY_RANK = {
   critical: 4,
   high: 3,
@@ -10,8 +12,6 @@ const SEVERITY_RANK = {
   info: 1,
   low: 1,
 };
-
-const UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const MODULES = [
   {
@@ -69,32 +69,12 @@ const PIPELINE_STEPS = [
   { num: "05", title: "Document", detail: "1-page executive PDF briefing ready for review." },
 ];
 
-function pad2(n) {
-  return String(n).padStart(2, "0");
-}
-
 /**
- * Formats an ISO 8601 timestamp as "DD Mon, HH:MM:SS UTC".
+ * Formats an ISO 8601 timestamp in the configured display timezone (default Asia/Kolkata -> IST).
  * Falls back cleanly to the input text when not a valid date.
  */
-function formatUtcTimestamp(isoStr) {
-  if (!isoStr || typeof isoStr !== "string") {
-    return "";
-  }
-  const trimmed = isoStr.trim();
-  if (!trimmed) {
-    return "";
-  }
-  const dt = new Date(trimmed);
-  if (Number.isNaN(dt.getTime())) {
-    return trimmed;
-  }
-  const day = pad2(dt.getUTCDate());
-  const mon = UTC_MONTHS[dt.getUTCMonth()];
-  const hh = pad2(dt.getUTCHours());
-  const mm = pad2(dt.getUTCMinutes());
-  const ss = pad2(dt.getUTCSeconds());
-  return `${day} ${mon}, ${hh}:${mm}:${ss} UTC`;
+function formatUtcTimestamp(isoStr, timeZone = DEFAULT_TIMEZONE) {
+  return formatDisplayTimestamp(isoStr, timeZone);
 }
 
 function severityRank(severity) {
@@ -143,7 +123,7 @@ function deriveThreatLevel(events, engineOnline) {
  * Groups flagged events by (ip, type) into one row each with a total count,
  * highest severity, and latest timestamp; keeps the top `limit` rows.
  */
-function getNeedsAttention(events, limit = 3) {
+function getNeedsAttention(events, limit = 3, timeZone = DEFAULT_TIMEZONE) {
   if (!Array.isArray(events) || events.length === 0) {
     return [];
   }
@@ -200,7 +180,7 @@ function getNeedsAttention(events, limit = 3) {
     type: item.type,
     count: item.count,
     timestamp: item.timestamp,
-    timestampDisplay: formatUtcTimestamp(item.timestamp) || "Unknown",
+    timestampDisplay: formatDisplayTimestamp(item.timestamp, timeZone) || "Unknown",
     endpoint: item.endpoint,
     mitre_id: item.mitre_id,
   }));
@@ -223,7 +203,7 @@ function getLastDetectionRaw(events, engineOnline) {
   return latest;
 }
 
-function buildDashboardViewModel(snapshot) {
+function buildDashboardViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
   const engineOnline = Boolean(snapshot && snapshot.engineOnline);
   const health = (snapshot && snapshot.health) || null;
   const portal = (snapshot && snapshot.portalStatus) || null;
@@ -237,7 +217,7 @@ function buildDashboardViewModel(snapshot) {
   const portalCheckedRaw =
     engineOnline && portal && portal.checked_at ? String(portal.checked_at) : "";
   const portalCheckedAtDisplay = portalCheckedRaw
-    ? formatUtcTimestamp(portalCheckedRaw)
+    ? formatDisplayTimestamp(portalCheckedRaw, timeZone)
     : "Unavailable";
 
   const flaggedCount = engineOnline && summary ? Number(summary.flagged_count || 0) : 0;
@@ -257,17 +237,19 @@ function buildDashboardViewModel(snapshot) {
     : "Engine offline";
 
   const threatLevel = deriveThreatLevel(events, engineOnline);
-  const needsAttention = getNeedsAttention(events, 3);
+  const needsAttention = getNeedsAttention(events, 3, timeZone);
   const lastDetectionRaw = getLastDetectionRaw(events, engineOnline);
   const lastDetectionDisplay = !engineOnline
     ? "Engine offline"
     : lastDetectionRaw
-      ? formatUtcTimestamp(lastDetectionRaw)
+      ? formatDisplayTimestamp(lastDetectionRaw, timeZone)
       : "No detections yet";
 
   return {
     engineOnline,
     engineError: (snapshot && snapshot.engineError) || null,
+    consoleTimezone: timeZone,
+    timeZoneAbbr: getZoneAbbreviation(timeZone),
     portalOnline,
     portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
     portalCheckedAt: portalCheckedRaw,
@@ -294,7 +276,7 @@ function buildDashboardViewModel(snapshot) {
   };
 }
 
-function buildMonitorViewModel(snapshot) {
+function buildMonitorViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
   const engineOnline = Boolean(snapshot && snapshot.engineOnline);
   const portal = (snapshot && snapshot.portalStatus) || null;
   const summary = (snapshot && snapshot.summary) || null;
@@ -311,7 +293,7 @@ function buildMonitorViewModel(snapshot) {
   const portalCheckedAt =
     engineOnline && portal && portal.checked_at ? String(portal.checked_at) : "";
   const portalCheckedAtDisplay = portalCheckedAt
-    ? formatUtcTimestamp(portalCheckedAt)
+    ? formatDisplayTimestamp(portalCheckedAt, timeZone)
     : "Unavailable";
 
   const perTypeCounts =
@@ -328,7 +310,7 @@ function buildMonitorViewModel(snapshot) {
       badgeClass: severityBadgeClass(sev),
       ip: String((ev && ev.ip) || "unknown"),
       timestamp: ts,
-      timestampDisplay: formatUtcTimestamp(ts) || "Unknown",
+      timestampDisplay: formatDisplayTimestamp(ts, timeZone) || "Unknown",
       method: String((ev && ev.method) || "GET"),
       endpoint: String((ev && ev.endpoint) || "/"),
       status: Number((ev && ev.status) || 0),
@@ -340,7 +322,7 @@ function buildMonitorViewModel(snapshot) {
     const ts = String((entry && entry.timestamp) || "");
     return {
       timestamp: ts,
-      timestampDisplay: formatUtcTimestamp(ts) || "Unknown",
+      timestampDisplay: formatDisplayTimestamp(ts, timeZone) || "Unknown",
       ip: String((entry && entry.ip) || "unknown"),
       method: String((entry && entry.method) || "GET"),
       endpoint: String((entry && entry.endpoint) || "/"),
@@ -356,6 +338,8 @@ function buildMonitorViewModel(snapshot) {
   return {
     engineOnline,
     engineError: (snapshot && snapshot.engineError) || null,
+    consoleTimezone: timeZone,
+    timeZoneAbbr: getZoneAbbreviation(timeZone),
     portalOnline,
     portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
     portalCheckedAt,
@@ -384,6 +368,7 @@ module.exports = {
   MODULES,
   PIPELINE_STEPS,
   formatUtcTimestamp,
+  formatDisplayTimestamp,
   deriveThreatLevel,
   getNeedsAttention,
   buildDashboardViewModel,

@@ -47,6 +47,7 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent
 LOG_FILE = BASE_DIR / "logs" / "live_server.log"
 TARGET_PORTAL_URL = "http://127.0.0.1:5000/"
+TARGET_PORTAL_HEALTH_URL = "http://127.0.0.1:5000/healthz"
 PLACEHOLDER_API_PREFIX = "replace-with-"
 
 api_key_header = APIKeyHeader(
@@ -321,13 +322,13 @@ def get_health() -> HealthResponse:
     "/api/portal-status",
     response_model=PortalStatusResponse,
     summary="Target Flask Portal Status",
-    description="Checks whether the JECRC target portal on 127.0.0.1:5000 responds within a 1-second timeout.",
+    description="Checks whether the JECRC target portal on 127.0.0.1:5000/healthz responds within a 1-second timeout.",
     dependencies=[Depends(verify_api_key)],
 )
 def get_portal_status() -> PortalStatusResponse:
     checked_at = datetime.now(timezone.utc).isoformat()
     try:
-        resp = httpx.get(TARGET_PORTAL_URL, timeout=1.0)
+        resp = httpx.get(TARGET_PORTAL_HEALTH_URL, timeout=1.0)
         return PortalStatusResponse(
             online=(resp.status_code == 200),
             status_code=resp.status_code,

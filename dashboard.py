@@ -26,6 +26,7 @@ load_dotenv()
 LOG_FILE = Path(__file__).resolve().parent / "logs" / "live_server.log"
 LOGO_FILE = Path(__file__).resolve().parent / "static" / "images" / "jecrc_logo.png"
 TARGET_PORTAL_URL = "http://127.0.0.1:5000/"
+TARGET_PORTAL_HEALTH_URL = "http://127.0.0.1:5000/healthz"
 
 # Page Config: explicitly expanded sidebar
 st.set_page_config(
@@ -294,9 +295,9 @@ if "shift_notes" not in st.session_state:
 # ==============================================================================
 
 def check_portal_health() -> bool:
-    """Checks whether the target Flask portal at localhost:5000 is reachable."""
+    """Checks whether the target Flask portal health endpoint is reachable."""
     try:
-        r = requests.get(TARGET_PORTAL_URL, timeout=1.0)
+        r = requests.get(TARGET_PORTAL_HEALTH_URL, timeout=1.0)
         return r.status_code == 200
     except Exception:
         return False

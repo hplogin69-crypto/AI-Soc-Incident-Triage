@@ -96,10 +96,11 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
       req.headers["x-csrf-token"] || (req.body && req.body._csrf),
   });
 
-  // Expose CSRF token safely to every rendered page
+  // Expose session, path, and timezone config safely to every rendered page
   app.use((req, res, next) => {
     res.locals.currentUser = req.session && req.session.user ? req.session.user.username : null;
     res.locals.currentPath = req.path;
+    res.locals.consoleTimezone = config.consoleTimezone || "Asia/Kolkata";
     next();
   });
 
@@ -192,7 +193,7 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
 
   app.get("/", requireAuth, async (req, res) => {
     const snapshot = await engineClient.fetchHomeSnapshot();
-    const viewModel = buildDashboardViewModel(snapshot);
+    const viewModel = buildDashboardViewModel(snapshot, config.consoleTimezone);
     const csrfToken = generateCsrfToken(req, res, { overwrite: true });
 
     res.render("home", {
@@ -203,7 +204,7 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
 
   app.get("/live-monitor", requireAuth, async (req, res) => {
     const snapshot = await engineClient.fetchMonitorSnapshot();
-    const monitorVm = buildMonitorViewModel(snapshot);
+    const monitorVm = buildMonitorViewModel(snapshot, config.consoleTimezone);
     const csrfToken = generateCsrfToken(req, res, { overwrite: true });
 
     res.render("live-monitor", {
@@ -239,7 +240,7 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
   for (const [routePath, meta] of Object.entries(placeholderDescriptions)) {
     app.get(routePath, requireAuth, async (req, res) => {
       const snapshot = await engineClient.fetchHomeSnapshot();
-      const viewModel = buildDashboardViewModel(snapshot);
+      const viewModel = buildDashboardViewModel(snapshot, config.consoleTimezone);
       const csrfToken = generateCsrfToken(req, res, { overwrite: true });
 
       res.render("module-placeholder", {
@@ -257,13 +258,13 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
 
   app.get("/console-api/home-data", requireAuth, async (req, res) => {
     const snapshot = await engineClient.fetchHomeSnapshot();
-    const viewModel = buildDashboardViewModel(snapshot);
+    const viewModel = buildDashboardViewModel(snapshot, config.consoleTimezone);
     res.json(viewModel);
   });
 
   app.get("/console-api/monitor-data", requireAuth, async (req, res) => {
     const snapshot = await engineClient.fetchMonitorSnapshot();
-    const monitorVm = buildMonitorViewModel(snapshot);
+    const monitorVm = buildMonitorViewModel(snapshot, config.consoleTimezone);
     res.json(monitorVm);
   });
 

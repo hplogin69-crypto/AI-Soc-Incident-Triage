@@ -6,36 +6,16 @@
 (function () {
   "use strict";
 
-  var UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-  function pad2(n) {
-    return String(n).padStart(2, "0");
+  function getConsoleTimeZone() {
+    var meta = document.querySelector('meta[name="console-timezone"]');
+    return (meta && meta.getAttribute("content")) || "Asia/Kolkata";
   }
 
-  function formatUtcTimestamp(isoStr) {
-    if (!isoStr || typeof isoStr !== "string") {
-      return "";
+  function formatDisplayTimestamp(isoStr) {
+    if (window.JecrcTimeFormat && typeof window.JecrcTimeFormat.formatDisplayTimestamp === "function") {
+      return window.JecrcTimeFormat.formatDisplayTimestamp(isoStr, getConsoleTimeZone());
     }
-    var trimmed = isoStr.trim();
-    if (!trimmed) {
-      return "";
-    }
-    var dt = new Date(trimmed);
-    if (Number.isNaN(dt.getTime())) {
-      return trimmed;
-    }
-    return (
-      pad2(dt.getUTCDate()) +
-      " " +
-      UTC_MONTHS[dt.getUTCMonth()] +
-      ", " +
-      pad2(dt.getUTCHours()) +
-      ":" +
-      pad2(dt.getUTCMinutes()) +
-      ":" +
-      pad2(dt.getUTCSeconds()) +
-      " UTC"
-    );
+    return isoStr || "";
   }
 
   function getCsrfToken() {
@@ -153,7 +133,7 @@
 
       var ts = document.createElement("span");
       ts.className = "attention-ts mono ts-nowrap";
-      ts.textContent = ev.timestampDisplay || formatUtcTimestamp(ev.timestamp);
+      ts.textContent = ev.timestampDisplay || formatDisplayTimestamp(ev.timestamp);
       if (ev.timestamp) {
         ts.setAttribute("title", ev.timestamp);
       }
@@ -339,7 +319,9 @@
   }
 
   window.JecrcConsole = {
-    formatUtcTimestamp: formatUtcTimestamp,
+    getConsoleTimeZone: getConsoleTimeZone,
+    formatDisplayTimestamp: formatDisplayTimestamp,
+    formatUtcTimestamp: formatDisplayTimestamp,
     getCsrfToken: getCsrfToken,
     updateText: updateText,
     updateTitle: updateTitle,

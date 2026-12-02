@@ -5,6 +5,7 @@
 
 const path = require("node:path");
 const dotenv = require("dotenv");
+const { DEFAULT_TIMEZONE, isValidTimeZone } = require("../public/js/time-format");
 
 const REQUIRED_KEYS = [
   "ENGINE_URL",
@@ -56,6 +57,11 @@ function loadConfig(options = {}) {
     throw new Error("Invalid CONSOLE_PORT value.");
   }
 
+  const consoleTimezone = (process.env.CONSOLE_TIMEZONE || DEFAULT_TIMEZONE).trim() || DEFAULT_TIMEZONE;
+  if (!isValidTimeZone(consoleTimezone)) {
+    throw new Error(`Invalid CONSOLE_TIMEZONE '${consoleTimezone}'. Expected a valid IANA zone such as Asia/Kolkata.`);
+  }
+
   return {
     host: "127.0.0.1",
     port,
@@ -64,6 +70,7 @@ function loadConfig(options = {}) {
     sessionSecret: process.env.SESSION_SECRET.trim(),
     consoleUser: process.env.CONSOLE_USER.trim(),
     consolePasswordHash: process.env.CONSOLE_PASSWORD_HASH.trim(),
+    consoleTimezone,
   };
 }
 

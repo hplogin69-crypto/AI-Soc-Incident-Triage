@@ -131,11 +131,45 @@ def test_health_and_portal_status(isolated_engine, monkeypatch):
     class DummyResp:
         status_code = 200
 
-    monkeypatch.setattr(engine_api.httpx, "get", lambda url, timeout: DummyResp())
+    called_urls = []
+
+    def fake_get(url, timeout):
+        called_urls.append(url)
+        return DummyResp()
+
+    monkeypatch.setattr(engine_api.httpx, "get", fake_get)
     portal = client.get("/api/portal-status", headers=auth_headers())
     assert portal.status_code == 200
     assert portal.json()["online"] is True
     assert portal.json()["status_code"] == 200
+    assert called_urls == [engine_api.TARGET_PORTAL_HEALTH_URL]
+    assert called_urls[0].endswith("/healthz")
+
+
+def test_portal_status_against_app_adds_zero_log_lines(isolated_engine, monkeypatch):
+    client, log_file, _ = isolated_engine
+    import app as app_module
+
+    monkeypatch.setattr(app_module, "LOG_FILE", log_file)
+    before_lines = log_file.read_text(encoding="utf-8").splitlines()
+
+    flask_client = app_module.app.test_client()
+
+    class ShimResp:
+        def __init__(self, r):
+            self.status_code = r.status_code
+
+    def forward_to_flask(url, timeout):
+        assert url.endswith("/healthz")
+        return ShimResp(flask_client.get("/healthz"))
+
+    monkeypatch.setattr(engine_api.httpx, "get", forward_to_flask)
+    resp = client.get("/api/portal-status", headers=auth_headers())
+    assert resp.status_code == 200
+    assert resp.json()["online"] is True
+
+    after_lines = log_file.read_text(encoding="utf-8").splitlines()
+    assert len(after_lines) == len(before_lines)
 
 
 def test_logs_malformed_skipped_and_limit_enforced(isolated_engine):

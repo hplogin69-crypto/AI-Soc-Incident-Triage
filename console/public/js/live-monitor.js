@@ -28,9 +28,30 @@
     return window.JecrcConsole || {};
   }
 
-  function formatTs(isoStr) {
+  function getTimeZone() {
     var utils = getUtils();
-    return utils.formatUtcTimestamp ? utils.formatUtcTimestamp(isoStr) : isoStr;
+    return utils.getConsoleTimeZone ? utils.getConsoleTimeZone() : "Asia/Kolkata";
+  }
+
+  function formatTs(isoStr) {
+    if (window.JecrcTimeFormat && typeof window.JecrcTimeFormat.formatDisplayTimestamp === "function") {
+      return window.JecrcTimeFormat.formatDisplayTimestamp(isoStr, getTimeZone());
+    }
+    return isoStr || "";
+  }
+
+  function formatPlotlyTime(isoStr) {
+    if (window.JecrcTimeFormat && typeof window.JecrcTimeFormat.formatPlotlyLocalTime === "function") {
+      return window.JecrcTimeFormat.formatPlotlyLocalTime(isoStr, getTimeZone());
+    }
+    return isoStr || "";
+  }
+
+  function getZoneAbbr() {
+    if (window.JecrcTimeFormat && typeof window.JecrcTimeFormat.getZoneAbbreviation === "function") {
+      return window.JecrcTimeFormat.getZoneAbbreviation(getTimeZone());
+    }
+    return "IST";
   }
 
   function severityColor(sev) {
@@ -172,16 +193,18 @@
       displaylogo: false,
     });
 
-    // 2. Timeline Scatter: Flagged events over time colored by severity
+    // 2. Timeline Scatter: Flagged events over time converted to CONSOLE_TIMEZONE local clock
     var bySeverity = {};
     events.forEach(function (ev) {
       var sev = ev.severity || "Info";
       if (!bySeverity[sev]) {
         bySeverity[sev] = { x: [], y: [], text: [] };
       }
-      bySeverity[sev].x.push(ev.timestamp);
+      var localPlotTime = formatPlotlyTime(ev.timestamp);
+      var displayTs = ev.timestampDisplay || formatTs(ev.timestamp);
+      bySeverity[sev].x.push(localPlotTime);
       bySeverity[sev].y.push(ev.type);
-      bySeverity[sev].text.push(ev.ip + " (" + ev.endpoint + ")");
+      bySeverity[sev].text.push(displayTs + " | " + ev.ip + " (" + ev.endpoint + ")");
     });
 
     var timelineTraces = Object.keys(bySeverity).map(function (sev) {
@@ -192,6 +215,7 @@
         x: bySeverity[sev].x,
         y: bySeverity[sev].y,
         text: bySeverity[sev].text,
+        hoverinfo: "text+name",
         marker: {
           size: 10,
           color: severityColor(sev),
@@ -204,8 +228,12 @@
       paper_bgcolor: "#111827",
       plot_bgcolor: "#0B0F19",
       font: { color: "#CBD5E1", family: "Inter, sans-serif", size: 12 },
-      margin: { t: 16, r: 18, b: 44, l: 170 },
-      xaxis: { gridcolor: "#1F2937", title: "Time (UTC)" },
+      margin: { t: 16, r: 18, b: 48, l: 170 },
+      xaxis: {
+        gridcolor: "#1F2937",
+        title: "Time (" + getZoneAbbr() + ")",
+        tickformat: "%d %b, %H:%M:%S",
+      },
       yaxis: { gridcolor: "#1F2937", automargin: true },
       legend: { orientation: "h", y: -0.22 },
       height: 360,

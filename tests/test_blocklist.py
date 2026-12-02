@@ -136,3 +136,31 @@ def test_app_before_request_enforces_403_logs_and_analyzer_classifies_info(tmp_p
     assert events[0]["type"] == "Blocked Attempt (SOAR Enforced)"
     assert events[0]["severity"] == "Info"
     assert events[0]["ip"] == attacker_ip
+
+
+def test_healthz_is_unlogged_get_only_while_root_is_logged(tmp_path, monkeypatch):
+    store = tmp_path / "blocked_ips.json"
+    log_file = tmp_path / "live_server.log"
+
+    monkeypatch.setattr(blocklist, "BLOCKED_IPS_FILE", store)
+    monkeypatch.setattr(app_module, "LOG_FILE", log_file)
+
+    client = app_module.app.test_client()
+
+    # GET /healthz with query string returns 'ok' 200 and logs zero lines
+    r_hz = client.get("/healthz?probe=1&noise=<script>")
+    assert r_hz.status_code == 200
+    assert r_hz.get_data(as_text=True) == "ok"
+    assert not log_file.exists() or log_file.read_text(encoding="utf-8").strip() == ""
+
+    # POST /healthz is rejected with 405 and logs zero lines
+    r_post = client.post("/healthz", data={"a": "b"})
+    assert r_post.status_code == 405
+    assert not log_file.exists() or log_file.read_text(encoding="utf-8").strip() == ""
+
+    # Normal GET / is still logged
+    r_root = client.get("/")
+    assert r_root.status_code == 200
+    lines = [ln for ln in log_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 1
+    assert json.loads(lines[0])["endpoint"] == "/"
