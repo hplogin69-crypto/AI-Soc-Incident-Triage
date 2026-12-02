@@ -6,6 +6,38 @@
 (function () {
   "use strict";
 
+  var UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function formatUtcTimestamp(isoStr) {
+    if (!isoStr || typeof isoStr !== "string") {
+      return "";
+    }
+    var trimmed = isoStr.trim();
+    if (!trimmed) {
+      return "";
+    }
+    var dt = new Date(trimmed);
+    if (Number.isNaN(dt.getTime())) {
+      return trimmed;
+    }
+    return (
+      pad2(dt.getUTCDate()) +
+      " " +
+      UTC_MONTHS[dt.getUTCMonth()] +
+      ", " +
+      pad2(dt.getUTCHours()) +
+      ":" +
+      pad2(dt.getUTCMinutes()) +
+      ":" +
+      pad2(dt.getUTCSeconds()) +
+      " UTC"
+    );
+  }
+
   function getCsrfToken() {
     var meta = document.querySelector('meta[name="csrf-token"]');
     return meta ? meta.getAttribute("content") || "" : "";
@@ -46,6 +78,17 @@
     var el = document.getElementById(id);
     if (el) {
       el.textContent = value;
+    }
+  }
+
+  function updateTitle(id, value) {
+    var el = document.getElementById(id);
+    if (el) {
+      if (value) {
+        el.setAttribute("title", value);
+      } else {
+        el.removeAttribute("title");
+      }
     }
   }
 
@@ -104,13 +147,21 @@
       typeEl.className = "attention-type";
       typeEl.textContent = ev.type;
 
+      var countEl = document.createElement("span");
+      countEl.className = "attention-count";
+      countEl.textContent = "\u00d7" + String(ev.count || 1);
+
       var ts = document.createElement("span");
-      ts.className = "attention-ts mono";
-      ts.textContent = ev.timestamp;
+      ts.className = "attention-ts mono ts-nowrap";
+      ts.textContent = ev.timestampDisplay || formatUtcTimestamp(ev.timestamp);
+      if (ev.timestamp) {
+        ts.setAttribute("title", ev.timestamp);
+      }
 
       row.appendChild(sev);
       row.appendChild(ip);
       row.appendChild(typeEl);
+      row.appendChild(countEl);
       row.appendChild(ts);
       container.appendChild(row);
     });
@@ -132,13 +183,15 @@
 
     updatePortalBadges(vm);
     updateText("strip-last-detection", vm.lastDetectionTime);
+    updateTitle("strip-last-detection", vm.lastDetectionRaw || "");
     updateText("strip-flagged-count", String(vm.flaggedCount));
     updateText("strip-blocked-count", String(vm.blockedCount));
 
     updateText("hero-ai-engine", vm.aiEngineLabel);
     updateText("hero-active-defense", vm.activeDefenseLabel);
 
-    updateText("kpi-portal-checked", "Last check: " + vm.portalCheckedAt);
+    updateText("kpi-portal-checked", "Last check: " + (vm.portalCheckedAtDisplay || vm.portalCheckedAt));
+    updateTitle("kpi-portal-checked", vm.portalCheckedAt || "");
 
     var threatBadge = document.getElementById("kpi-threat-badge");
     if (threatBadge && vm.threatLevel) {
@@ -147,7 +200,7 @@
     }
     updateText(
       "kpi-threat-meta",
-      vm.flaggedCount + " flagged events • " + vm.uniqueAttackers + " unique attacker IPs"
+      vm.flaggedCount + " flagged events \u2022 " + vm.uniqueAttackers + " unique attacker IPs"
     );
 
     updateText("kpi-blocked-count", String(vm.blockedCount));
@@ -158,7 +211,7 @@
     updateNeedsAttention(vm);
   }
 
-  async function refreshConsoleData() {
+  async function refreshHomeData() {
     var statusEl = document.getElementById("refresh-feedback");
     if (statusEl) {
       statusEl.textContent = "Refreshing...";
@@ -187,11 +240,18 @@
     }
   }
 
+  function triggerActiveRefresh() {
+    if (typeof window.JecrcRefreshMonitor === "function") {
+      return window.JecrcRefreshMonitor();
+    }
+    return refreshHomeData();
+  }
+
   function initRefreshAndAutoRefresh() {
     var refreshBtn = document.getElementById("btn-refresh");
     if (refreshBtn) {
       refreshBtn.addEventListener("click", function () {
-        refreshConsoleData();
+        triggerActiveRefresh();
       });
     }
 
@@ -201,8 +261,8 @@
       toggle.checked = false; // OFF by default
       toggle.addEventListener("change", function () {
         if (toggle.checked) {
-          refreshConsoleData();
-          timerId = window.setInterval(refreshConsoleData, 5000);
+          triggerActiveRefresh();
+          timerId = window.setInterval(triggerActiveRefresh, 5000);
         } else if (timerId !== null) {
           window.clearInterval(timerId);
           timerId = null;
@@ -266,7 +326,7 @@
             return;
           }
           modal.classList.add("hidden");
-          await refreshConsoleData();
+          await triggerActiveRefresh();
         } catch (_err) {
           if (modalStatus) {
             modalStatus.textContent = "Unable to contact console server.";
@@ -277,6 +337,14 @@
       });
     }
   }
+
+  window.JecrcConsole = {
+    formatUtcTimestamp: formatUtcTimestamp,
+    getCsrfToken: getCsrfToken,
+    updateText: updateText,
+    updateTitle: updateTitle,
+    updatePortalBadges: updatePortalBadges,
+  };
 
   document.addEventListener("DOMContentLoaded", function () {
     initScrollReveal();

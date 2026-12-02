@@ -11,12 +11,15 @@ const SEVERITY_RANK = {
   low: 1,
 };
 
+const UTC_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 const MODULES = [
   {
     id: "live-monitor",
     href: "/live-monitor",
     name: "Live Threat Monitor",
     tag: "SIEM",
+    exists: false,
     status: "Coming soon",
     description: "Real-time JSONL telemetry stream, threat distribution, and event filtering.",
   },
@@ -25,6 +28,7 @@ const MODULES = [
     href: "/triage",
     name: "AI Incident Triage",
     tag: "RCA",
+    exists: false,
     status: "Coming soon",
     description: "Gemini-powered root cause analysis with deterministic fallback and 1-page PDF export.",
   },
@@ -33,6 +37,7 @@ const MODULES = [
     href: "/incidents",
     name: "Incidents & SOAR",
     tag: "SOAR",
+    exists: false,
     status: "Coming soon",
     description: "Active IP quarantine controls, incident grouping, and shift response tracking.",
   },
@@ -41,6 +46,7 @@ const MODULES = [
     href: "/playbooks",
     name: "SOC Playbooks",
     tag: "SOP",
+    exists: false,
     status: "Coming soon",
     description: "Interactive MITRE ATT&CK standard operating procedures and analyst checklists.",
   },
@@ -49,6 +55,7 @@ const MODULES = [
     href: "/osint",
     name: "OSINT Threat Intel",
     tag: "INTEL",
+    exists: false,
     status: "Coming soon",
     description: "IP lookup, origin context, and external indicator enrichment workspace.",
   },
@@ -61,6 +68,34 @@ const PIPELINE_STEPS = [
   { num: "04", title: "Respond", detail: "SOAR blocklist enforces atomic 403 IP quarantine." },
   { num: "05", title: "Document", detail: "1-page executive PDF briefing ready for review." },
 ];
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+/**
+ * Formats an ISO 8601 timestamp as "DD Mon, HH:MM:SS UTC".
+ * Falls back cleanly to the input text when not a valid date.
+ */
+function formatUtcTimestamp(isoStr) {
+  if (!isoStr || typeof isoStr !== "string") {
+    return "";
+  }
+  const trimmed = isoStr.trim();
+  if (!trimmed) {
+    return "";
+  }
+  const dt = new Date(trimmed);
+  if (Number.isNaN(dt.getTime())) {
+    return trimmed;
+  }
+  const day = pad2(dt.getUTCDate());
+  const mon = UTC_MONTHS[dt.getUTCMonth()];
+  const hh = pad2(dt.getUTCHours());
+  const mm = pad2(dt.getUTCMinutes());
+  const ss = pad2(dt.getUTCSeconds());
+  return `${day} ${mon}, ${hh}:${mm}:${ss} UTC`;
+}
 
 function severityRank(severity) {
   const key = String(severity || "").trim().toLowerCase();
@@ -76,61 +111,107 @@ function severityBadgeClass(severity) {
 }
 
 /**
- * Simple documented rule for Threat Level:
- * Critical if any Critical flagged event exists,
- * High if any High flagged event exists,
- * Elevated if any Medium flagged event exists,
- * Normal when no Medium+ flagged events are present,
- * Offline when the engine is unreachable.
+ * Current Threat Level rule (derived strictly from real /api/flagged event severities & counts):
+ * - Offline:  Engine API (127.0.0.1:8000) is unreachable.
+ * - Critical: >= 1 flagged event has severity "Critical" (e.g., Possible Account Compromise).
+ * - High:     0 Critical events, and >= 1 flagged event has severity "High" (e.g., SQLi, XSS, Brute Force).
+ * - Elevated: 0 Critical/High events, and >= 1 flagged event has severity "Medium" (e.g., Unauthorized Recon).
+ * - Low:      0 Critical/High/Medium events (0 flagged events, or Info-only blocked attempts).
  */
 function deriveThreatLevel(events, engineOnline) {
   if (!engineOnline) {
     return { label: "Offline", badgeClass: "sev-offline" };
   }
-  let maxRank = 0;
+  let criticalCount = 0;
+  let highCount = 0;
+  let mediumCount = 0;
+
   for (const ev of events) {
     const rank = severityRank(ev && ev.severity);
-    if (rank > maxRank) {
-      maxRank = rank;
-    }
+    if (rank >= 4) criticalCount += 1;
+    else if (rank === 3) highCount += 1;
+    else if (rank === 2) mediumCount += 1;
   }
-  if (maxRank >= 4) return { label: "Critical", badgeClass: "sev-critical" };
-  if (maxRank === 3) return { label: "High", badgeClass: "sev-high" };
-  if (maxRank === 2) return { label: "Elevated", badgeClass: "sev-medium" };
-  return { label: "Normal", badgeClass: "sev-info" };
+
+  if (criticalCount >= 1) return { label: "Critical", badgeClass: "sev-critical" };
+  if (highCount >= 1) return { label: "High", badgeClass: "sev-high" };
+  if (mediumCount >= 1) return { label: "Elevated", badgeClass: "sev-medium" };
+  return { label: "Low", badgeClass: "sev-info" };
 }
 
+/**
+ * Groups flagged events by (ip, type) into one row each with a total count,
+ * highest severity, and latest timestamp; keeps the top `limit` rows.
+ */
 function getNeedsAttention(events, limit = 3) {
   if (!Array.isArray(events) || events.length === 0) {
     return [];
   }
-  const sorted = [...events].sort((a, b) => {
-    const rankDiff = severityRank(b && b.severity) - severityRank(a && a.severity);
+
+  const grouped = new Map();
+  for (const ev of events) {
+    const ip = String((ev && ev.ip) || "unknown");
+    const type = String((ev && ev.type) || "Unknown");
+    const sev = String((ev && ev.severity) || "Info");
+    const ts = String((ev && ev.timestamp) || "");
+    const key = `${ip}\u0000${type}`;
+
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, {
+        ip,
+        type,
+        severity: sev,
+        maxRank: severityRank(sev),
+        count: 1,
+        timestamp: ts,
+        endpoint: String((ev && ev.endpoint) || ""),
+        mitre_id: String((ev && ev.mitre_id) || ""),
+      });
+    } else {
+      existing.count += 1;
+      const rank = severityRank(sev);
+      if (rank > existing.maxRank) {
+        existing.maxRank = rank;
+        existing.severity = sev;
+      }
+      if (ts > existing.timestamp) {
+        existing.timestamp = ts;
+      }
+    }
+  }
+
+  const sorted = [...grouped.values()].sort((a, b) => {
+    const rankDiff = b.maxRank - a.maxRank;
     if (rankDiff !== 0) {
       return rankDiff;
     }
-    const tsA = String((a && a.timestamp) || "");
-    const tsB = String((b && b.timestamp) || "");
-    return tsB.localeCompare(tsA);
+    const tsDiff = b.timestamp.localeCompare(a.timestamp);
+    if (tsDiff !== 0) {
+      return tsDiff;
+    }
+    return b.count - a.count;
   });
 
-  return sorted.slice(0, limit).map((ev) => ({
-    severity: String((ev && ev.severity) || "Info"),
-    badgeClass: severityBadgeClass(ev && ev.severity),
-    ip: String((ev && ev.ip) || "unknown"),
-    type: String((ev && ev.type) || "Unknown"),
-    timestamp: String((ev && ev.timestamp) || ""),
-    endpoint: String((ev && ev.endpoint) || ""),
-    mitre_id: String((ev && ev.mitre_id) || ""),
+  return sorted.slice(0, limit).map((item) => ({
+    severity: item.severity,
+    badgeClass: severityBadgeClass(item.severity),
+    ip: item.ip,
+    type: item.type,
+    count: item.count,
+    timestamp: item.timestamp,
+    timestampDisplay: formatUtcTimestamp(item.timestamp) || "Unknown",
+    endpoint: item.endpoint,
+    mitre_id: item.mitre_id,
   }));
 }
 
-function getLastDetectionTime(events, engineOnline) {
+function getLastDetectionRaw(events, engineOnline) {
   if (!engineOnline) {
-    return "Engine offline";
+    return "";
   }
   if (!Array.isArray(events) || events.length === 0) {
-    return "No detections yet";
+    return "";
   }
   let latest = "";
   for (const ev of events) {
@@ -139,7 +220,7 @@ function getLastDetectionTime(events, engineOnline) {
       latest = ts;
     }
   }
-  return latest || "No detections yet";
+  return latest;
 }
 
 function buildDashboardViewModel(snapshot) {
@@ -153,8 +234,11 @@ function buildDashboardViewModel(snapshot) {
       : [];
 
   const portalOnline = Boolean(engineOnline && portal && portal.online);
-  const portalCheckedAt =
-    engineOnline && portal && portal.checked_at ? String(portal.checked_at) : "Unavailable";
+  const portalCheckedRaw =
+    engineOnline && portal && portal.checked_at ? String(portal.checked_at) : "";
+  const portalCheckedAtDisplay = portalCheckedRaw
+    ? formatUtcTimestamp(portalCheckedRaw)
+    : "Unavailable";
 
   const flaggedCount = engineOnline && summary ? Number(summary.flagged_count || 0) : 0;
   const totalRequests = engineOnline && summary ? Number(summary.total_requests || 0) : 0;
@@ -174,21 +258,28 @@ function buildDashboardViewModel(snapshot) {
 
   const threatLevel = deriveThreatLevel(events, engineOnline);
   const needsAttention = getNeedsAttention(events, 3);
-  const lastDetectionTime = getLastDetectionTime(events, engineOnline);
+  const lastDetectionRaw = getLastDetectionRaw(events, engineOnline);
+  const lastDetectionDisplay = !engineOnline
+    ? "Engine offline"
+    : lastDetectionRaw
+      ? formatUtcTimestamp(lastDetectionRaw)
+      : "No detections yet";
 
   return {
     engineOnline,
     engineError: (snapshot && snapshot.engineError) || null,
     portalOnline,
     portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
-    portalCheckedAt,
+    portalCheckedAt: portalCheckedRaw,
+    portalCheckedAtDisplay,
     portalUrl: portal && portal.url ? String(portal.url) : "http://127.0.0.1:5000/",
     totalRequests,
     flaggedCount,
     blockedCount,
     droppedCount,
     uniqueAttackers,
-    lastDetectionTime,
+    lastDetectionRaw,
+    lastDetectionTime: lastDetectionDisplay,
     lastTriageRun: "Not run yet",
     aiEngineLabel,
     activeDefenseLabel: !engineOnline
@@ -206,6 +297,7 @@ function buildDashboardViewModel(snapshot) {
 module.exports = {
   MODULES,
   PIPELINE_STEPS,
+  formatUtcTimestamp,
   deriveThreatLevel,
   getNeedsAttention,
   buildDashboardViewModel,

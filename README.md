@@ -209,4 +209,10 @@ Or run individual scenarios:
   2. Enforce active IP blocking at the network edge, cloud Web Application Firewall (WAF), or Linux `iptables`/`nftables` packet filter rather than application-layer middleware.
 * **Atomic Shared State:** Active response blocklists (`logs/blocked_ips.json`) are synchronized between the SOC console and web server using atomic write-and-replace (`os.replace`) to ensure thread-safety and process isolation without requiring external database dependencies.
 * **Untrusted Log-Derived Data:** Log-derived strings returned by `engine_api.py` (such as `ip`, `endpoint`, `inputs`, `details`, and `raw_line`) are raw attacker-controlled data and are intentionally returned unescaped in JSON. **Every client consuming the Engine API must escape these values before rendering** (e.g., `html.escape()` in Python, `<%= %>` in EJS, and `textContent` in DOM JavaScript).
+* **Current Threat Level Calculation Rule (`console/src/posture.js`):**
+  * **Offline**: Engine API (`127.0.0.1:8000`) is unreachable.
+  * **Critical**: `>= 1` flagged event has severity `Critical` (e.g., `Possible Account Compromise`).
+  * **High**: `0` `Critical` events and `>= 1` flagged event has severity `High` (e.g., `SQLi`, `XSS`, `Brute Force`).
+  * **Elevated**: `0` `Critical`/`High` events and `>= 1` flagged event has severity `Medium` (e.g., `Unauthorized Probing / Recon`).
+  * **Low**: `0` `Critical`/`High`/`Medium` events (empty telemetry or `Info`-only blocked attempts).
 

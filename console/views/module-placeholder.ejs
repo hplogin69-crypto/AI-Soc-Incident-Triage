@@ -33,8 +33,9 @@
 
       <div class="sidebar-controls">
         <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm full-width">Refresh</button>
-        <label class="toggle-label">
-          <input type="checkbox" id="toggle-auto-refresh" />
+        <label class="toggle-label" for="toggle-auto-refresh">
+          <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+          <span class="switch-track" aria-hidden="true"></span>
           <span>Auto-Refresh (5s)</span>
         </label>
         <button type="button" id="btn-open-clear-modal" class="btn btn-danger btn-sm full-width">Clear Logs</button>
@@ -57,6 +58,7 @@
 
       <div id="engine-offline-banner" class="alert-banner alert-offline <%= vm.engineOnline ? 'hidden' : '' %>" role="status">
         <span id="engine-offline-text"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></span>
+        <span class="mono">Run: venv\Scripts\activate then python -m uvicorn engine_api:app --host 127.0.0.1 --port 8000</span>
       </div>
 
       <section class="placeholder-panel">

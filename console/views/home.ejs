@@ -24,24 +24,11 @@
           <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
           <span id="nav-portal-label">Portal: <%= vm.portalLabel %></span>
         </span>
-        <a href="/live-monitor" class="btn btn-lime btn-sm">Launch Live Monitor &rarr;</a>
-      </div>
-    </div>
-
-    <div class="control-toolbar">
-      <div class="toolbar-group">
-        <a href="/" class="btn btn-secondary btn-sm">Home</a>
-        <a href="/live-monitor" class="btn btn-secondary btn-sm">Live Monitor</a>
-        <a href="/triage" class="btn btn-secondary btn-sm">AI Triage</a>
-        <a href="/incidents" class="btn btn-secondary btn-sm">Incidents</a>
-        <a href="/playbooks" class="btn btn-secondary btn-sm">Playbooks</a>
-        <a href="/osint" class="btn btn-secondary btn-sm">OSINT</a>
-      </div>
-      <div class="toolbar-group">
         <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
-        <label class="toggle-label">
-          <input type="checkbox" id="toggle-auto-refresh" />
-          <span>Auto-Refresh (5s)</span>
+        <label class="toggle-label" for="toggle-auto-refresh">
+          <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+          <span class="switch-track" aria-hidden="true"></span>
+          <span>Auto-Refresh</span>
         </label>
         <button type="button" id="btn-open-clear-modal" class="btn btn-danger btn-sm">Clear Logs</button>
         <span id="refresh-feedback" class="kpi-meta mono"></span>
@@ -56,7 +43,7 @@
   <main class="page-shell">
     <div id="engine-offline-banner" class="alert-banner alert-offline <%= vm.engineOnline ? 'hidden' : '' %>" role="status">
       <span id="engine-offline-text"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></span>
-      <span class="mono">Run uvicorn engine_api:app --host 127.0.0.1 --port 8000</span>
+      <span class="mono">Run: venv\Scripts\activate then python -m uvicorn engine_api:app --host 127.0.0.1 --port 8000</span>
     </div>
 
     <!-- Section 01: Hero -->
@@ -108,7 +95,7 @@
       </div>
       <div class="strip-item">
         <span class="strip-label">Last Detection Time</span>
-        <span id="strip-last-detection" class="strip-val mono"><%= vm.lastDetectionTime %></span>
+        <span id="strip-last-detection" class="strip-val mono ts-nowrap" title="<%= vm.lastDetectionRaw %>"><%= vm.lastDetectionTime %></span>
       </div>
       <div class="strip-item">
         <span class="strip-label">Flagged Count</span>
@@ -136,7 +123,7 @@
         <article class="kpi-card">
           <div class="kpi-label">Target Portal Status</div>
           <div id="kpi-portal-label" class="kpi-value"><%= vm.portalLabel %></div>
-          <div id="kpi-portal-checked" class="kpi-meta mono">Last check: <%= vm.portalCheckedAt %></div>
+          <div id="kpi-portal-checked" class="kpi-meta mono ts-nowrap" title="<%= vm.portalCheckedAt %>">Last check: <%= vm.portalCheckedAtDisplay %></div>
         </article>
 
         <article class="kpi-card">
@@ -165,7 +152,7 @@
       <div class="attention-card">
         <div class="attention-head">
           <h3>Needs Attention</h3>
-          <span class="kpi-meta">Top 3 most severe recent flagged events</span>
+          <span class="kpi-meta">Top 3 most severe grouped incidents (by attacker IP &amp; type)</span>
         </div>
         <div id="needs-attention-list" class="attention-list">
           <% if (!vm.engineOnline) { %>
@@ -178,7 +165,8 @@
               <span class="sev-badge <%= ev.badgeClass %>"><%= ev.severity %></span>
               <span class="attention-ip mono"><%= ev.ip %></span>
               <span class="attention-type"><%= ev.type %></span>
-              <span class="attention-ts mono"><%= ev.timestamp %></span>
+              <span class="attention-count">&times;<%= ev.count %></span>
+              <span class="attention-ts mono ts-nowrap" title="<%= ev.timestamp %>"><%= ev.timestampDisplay %></span>
             </div>
             <% }); %>
           <% } %>
@@ -194,23 +182,37 @@
           <h2 class="section-title">SOC Module Launchpad</h2>
         </div>
         <p class="section-desc">
-          Available console modules planned in phased rollout; placeholders marked Coming soon.
+          Available console modules planned in phased rollout; unbuilt modules show Coming soon.
         </p>
       </div>
 
       <div class="module-grid">
         <% vm.modules.forEach(function (mod) { %>
-        <a href="<%= mod.href %>" class="module-card">
-          <div>
-            <div class="module-top">
-              <span class="module-tag"><%= mod.tag %></span>
-              <span class="badge-pill"><%= mod.status %></span>
+          <% if (mod.exists) { %>
+          <a href="<%= mod.href %>" class="module-card">
+            <div>
+              <div class="module-top">
+                <span class="module-tag"><%= mod.tag %></span>
+                <span class="badge-pill badge-lime">Ready</span>
+              </div>
+              <h3 class="module-title"><%= mod.name %></h3>
+              <p class="module-desc"><%= mod.description %></p>
             </div>
-            <h3 class="module-title"><%= mod.name %></h3>
-            <p class="module-desc"><%= mod.description %></p>
-          </div>
-          <div class="kpi-meta mono">Open workspace &rarr;</div>
-        </a>
+            <div class="kpi-meta mono">Open workspace &rarr;</div>
+          </a>
+          <% } else { %>
+          <article class="module-card module-card-disabled">
+            <div>
+              <div class="module-top">
+                <span class="module-tag"><%= mod.tag %></span>
+                <span class="badge-pill"><%= mod.status %></span>
+              </div>
+              <h3 class="module-title"><%= mod.name %></h3>
+              <p class="module-desc"><%= mod.description %></p>
+            </div>
+            <div class="kpi-meta mono">Coming soon</div>
+          </article>
+          <% } %>
         <% }); %>
       </div>
     </section>
