@@ -75,7 +75,24 @@
 
     if (targetId === "tab-charts" && state.monitorVm) {
       renderCharts(state.monitorVm);
+      resizeVisibleCharts();
     }
+  }
+
+  function resizeVisibleCharts() {
+    if (state.activeTab !== "tab-charts" || typeof window.Plotly === "undefined" || !window.Plotly.Plots) {
+      return;
+    }
+    var grid = document.getElementById("charts-grid");
+    if (!grid || grid.classList.contains("hidden")) {
+      return;
+    }
+    ["chart-vector-donut", "chart-threat-timeline"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && el.data) {
+        window.Plotly.Plots.resize(el);
+      }
+    });
   }
 
   function initTabs() {
@@ -562,6 +579,7 @@
   }
 
   window.JecrcRefreshMonitor = refreshMonitorData;
+  window.JecrcResizeCharts = resizeVisibleCharts;
 
   document.addEventListener("DOMContentLoaded", function () {
     initTabs();

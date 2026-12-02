@@ -1,0 +1,47 @@
+<aside id="console-sidebar" class="sidebar" aria-label="Console Navigation Sidebar">
+  <a href="/" class="brand-lockup brand-link" aria-label="JECRC SOC Console, go to Home">
+    <span class="brand-icon">[S]</span>
+    <span>JECRC SOC Console</span>
+  </a>
+
+  <div class="sidebar-status-row">
+    <span class="badge-pill badge-demo">Student Demo Lab</span>
+  </div>
+
+  <div class="sidebar-status-row">
+    <div class="badge-pill">
+      <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
+      <span id="nav-portal-label">Portal: <%= vm.portalLabel %></span>
+    </div>
+  </div>
+
+  <nav class="sidebar-nav" aria-label="Workspace Navigation">
+    <a href="/" class="sidebar-link <%= currentPath === '/' ? 'active' : '' %>">
+      <span>Home</span>
+    </a>
+    <% navModules.forEach(function (mod) { %>
+    <a href="<%= mod.href %>" class="sidebar-link <%= currentPath === mod.href ? 'active' : '' %>">
+      <span><%= mod.name %></span>
+      <% if (!mod.exists) { %>
+      <span class="kpi-meta"><%= mod.status %></span>
+      <% } %>
+    </a>
+    <% }); %>
+  </nav>
+
+  <div class="sidebar-controls">
+    <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm full-width">Refresh</button>
+    <label class="toggle-label" for="toggle-auto-refresh">
+      <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+      <span class="switch-track" aria-hidden="true"></span>
+      <span>Auto-Refresh (5s)</span>
+    </label>
+    <button type="button" id="btn-open-clear-modal" class="btn btn-danger btn-sm full-width">Clear Logs</button>
+    <span id="refresh-feedback" class="kpi-meta mono"></span>
+    <form method="POST" action="/logout">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+      <button type="submit" class="btn btn-secondary btn-sm full-width">Logout (<%= currentUser %>)</button>
+    </form>
+  </div>
+</aside>
+<div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>

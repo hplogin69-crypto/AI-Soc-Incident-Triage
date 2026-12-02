@@ -251,14 +251,173 @@
     }
   }
 
+  var SIDEBAR_STORAGE_KEY = "jecrc_soc_sidebar_open";
+
+  function safeStorageGet(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function safeStorageSet(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch (_err) {
+      // Ignore storage failures when private mode or storage policies restrict localStorage
+    }
+  }
+
+  function getInitialSidebarOpen() {
+    var stored = safeStorageGet(SIDEBAR_STORAGE_KEY);
+    if (stored === "true") return true;
+    if (stored === "false") return false;
+    return window.innerWidth >= 1024;
+  }
+
   function initSidebarToggle() {
     var toggleBtn = document.getElementById("btn-toggle-sidebar");
     var shell = document.getElementById("console-shell");
-    if (toggleBtn && shell) {
-      toggleBtn.addEventListener("click", function () {
-        shell.classList.toggle("sidebar-collapsed");
+    var sidebar = document.getElementById("console-sidebar");
+    var backdrop = document.getElementById("sidebar-backdrop");
+
+    if (!toggleBtn || !shell || !sidebar) {
+      return;
+    }
+
+    var isOpen = getInitialSidebarOpen();
+    var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    function isNarrowScreen() {
+      return window.innerWidth < 900;
+    }
+
+    function syncBackdrop() {
+      if (!backdrop) return;
+      var showBackdrop = isOpen && isNarrowScreen();
+      backdrop.classList.toggle("hidden", !showBackdrop);
+      backdrop.setAttribute("aria-hidden", showBackdrop ? "false" : "true");
+    }
+
+    function getSidebarFocusable() {
+      return Array.prototype.slice.call(
+        sidebar.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')
+      );
+    }
+
+    function applySidebarState(nextOpen, opts) {
+      var options = opts || {};
+      var animate = options.animate !== false && !reducedMotion;
+      isOpen = Boolean(nextOpen);
+
+      if (animate) {
+        sidebar.classList.add("is-animating");
+      } else {
+        sidebar.classList.remove("is-animating");
+      }
+
+      shell.classList.toggle("sidebar-collapsed", !isOpen);
+      toggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+      sidebar.setAttribute("aria-hidden", isOpen ? "false" : "true");
+      syncBackdrop();
+
+      if (options.persist !== false) {
+        safeStorageSet(SIDEBAR_STORAGE_KEY, isOpen ? "true" : "false");
+      }
+
+      if (isOpen && isNarrowScreen() && options.focusSidebar) {
+        var items = getSidebarFocusable();
+        if (items.length > 0) {
+          items[0].focus();
+        }
+      } else if (!isOpen && options.restoreFocus) {
+        toggleBtn.focus();
+      }
+
+      if (!animate && typeof window.JecrcResizeCharts === "function") {
+        window.JecrcResizeCharts();
+      }
+    }
+
+    // Apply initial state immediately without animation on page load
+    applySidebarState(isOpen, { animate: false, persist: false });
+
+    toggleBtn.addEventListener("click", function () {
+      applySidebarState(!isOpen, {
+        animate: true,
+        focusSidebar: true,
+        restoreFocus: true,
+      });
+    });
+
+    sidebar.addEventListener("transitionend", function (ev) {
+      if (ev.target === sidebar && ev.propertyName === "transform") {
+        sidebar.classList.remove("is-animating");
+        if (typeof window.JecrcResizeCharts === "function") {
+          window.JecrcResizeCharts();
+        }
+      }
+    });
+
+    if (backdrop) {
+      backdrop.addEventListener("click", function () {
+        if (isOpen) {
+          applySidebarState(false, { animate: true, restoreFocus: true });
+        }
       });
     }
+
+    // Close overlay drawer after selecting any nav link on narrow screens
+    var navLinks = sidebar.querySelectorAll(".sidebar-link");
+    navLinks.forEach(function (link) {
+      link.addEventListener("click", function () {
+        if (isNarrowScreen() && isOpen) {
+          applySidebarState(false, { animate: false });
+        }
+      });
+    });
+
+    // Escape closes mobile overlay drawer; Tab traps focus inside open mobile drawer
+    document.addEventListener("keydown", function (ev) {
+      if (!isOpen || !isNarrowScreen()) {
+        return;
+      }
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        applySidebarState(false, { animate: true, restoreFocus: true });
+        return;
+      }
+      if (ev.key === "Tab") {
+        var focusables = getSidebarFocusable();
+        if (!focusables.length) return;
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        } else if (!sidebar.contains(document.activeElement)) {
+          ev.preventDefault();
+          first.focus();
+        }
+      }
+    });
+
+    var resizeTimer = null;
+    window.addEventListener("resize", function () {
+      syncBackdrop();
+      if (resizeTimer !== null) {
+        window.clearTimeout(resizeTimer);
+      }
+      resizeTimer = window.setTimeout(function () {
+        if (typeof window.JecrcResizeCharts === "function") {
+          window.JecrcResizeCharts();
+        }
+      }, 120);
+    });
   }
 
   function initClearLogsModal() {

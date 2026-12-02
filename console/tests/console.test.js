@@ -359,4 +359,32 @@ describe("JECRC SOC Console Phase M2", () => {
     assert.equal(apiMonitor.body.flaggedEvents.length, 1);
     assert.equal(apiMonitor.body.recentLogs.length, 1);
   });
+
+  it("renders accessible brand link to '/' on all pages and syncs sidebar toggle aria attributes", async () => {
+    const app = createApp({ config: TEST_CONFIG, engineClient: makeMockEngineClient() });
+    const agent = await loginAgent(app);
+
+    // Home page topbar brand link
+    const homeRes = await agent.get("/").expect(200);
+    assert.match(
+      homeRes.text,
+      /<a href="\/"[^>]*class="brand-lockup brand-link"[^>]*aria-label="JECRC SOC Console, go to Home"/
+    );
+
+    // Inner page (/live-monitor and placeholder /triage): brand link + icon toggle + aria-expanded + backdrop
+    for (const route of ["/live-monitor", "/triage"]) {
+      const res = await agent.get(route).expect(200);
+      assert.match(
+        res.text,
+        /<a href="\/"[^>]*class="brand-lockup brand-link"[^>]*aria-label="JECRC SOC Console, go to Home"/
+      );
+      assert.equal(res.text.includes('id="console-sidebar"'), true);
+      assert.equal(res.text.includes('id="sidebar-backdrop"'), true);
+      assert.equal(res.text.includes('id="btn-toggle-sidebar"'), true);
+      assert.equal(res.text.includes('aria-controls="console-sidebar"'), true);
+      assert.equal(res.text.includes('aria-expanded="true"'), true);
+      assert.equal(res.text.includes("<svg"), true);
+      assert.equal(res.text.includes(">Toggle Sidebar<"), false);
+    }
+  });
 });

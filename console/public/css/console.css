@@ -92,7 +92,7 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  --sidebar-width: 270px;
+  --sidebar-width: 280px;
 }
 
 *,
@@ -106,6 +106,7 @@ html {
   background-color: var(--bg-base);
   color: var(--text-primary);
   font-family: var(--font-sans);
+  overflow-x: hidden;
 }
 
 body {
@@ -115,6 +116,7 @@ body {
   font-family: var(--font-sans);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 
 .mono {
@@ -337,6 +339,22 @@ a {
   font-weight: 700;
   font-size: 1rem;
   letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.brand-link {
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.brand-link:hover {
+  color: var(--brand-lime-bright);
+}
+
+.brand-link:focus-visible {
+  outline: 2px solid var(--brand-lime-bright);
+  outline-offset: 4px;
 }
 
 .brand-icon {
@@ -653,7 +671,7 @@ a {
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 16px;
   margin-bottom: 22px;
 }
@@ -663,6 +681,7 @@ a {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 20px;
+  min-width: 0;
   transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
 }
 
@@ -868,30 +887,59 @@ a {
 }
 
 /* ==========================================================================
-   Inner Pages Left Sidebar Layout
+   Inner Pages Left Sidebar Layout (280px transform drawer)
    ========================================================================== */
 .console-shell {
-  display: flex;
+  display: block;
   min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
   width: var(--sidebar-width);
-  flex-shrink: 0;
+  z-index: 60;
   background-color: var(--bg-surface);
   border-right: 1px solid var(--border-subtle);
   padding: 20px 16px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  transition: width 0.2s ease, padding 0.2s ease;
+  gap: 14px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  transform: translateX(0);
+  transition: transform 250ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sidebar.is-animating {
+  will-change: transform;
 }
 
 .console-shell.sidebar-collapsed .sidebar {
-  width: 0;
-  padding: 0;
-  overflow: hidden;
-  border-right: none;
+  transform: translateX(-100%);
+}
+
+.sidebar-status-row,
+.sidebar .badge-pill,
+.sidebar-link,
+.sidebar .btn {
+  white-space: nowrap;
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: rgba(0, 0, 0, 0.65);
+  z-index: 55;
+  display: block;
 }
 
 .sidebar-nav {
@@ -916,6 +964,11 @@ a {
   color: var(--text-primary);
 }
 
+.sidebar-link:focus-visible {
+  outline: 2px solid var(--brand-lime-bright);
+  outline-offset: 2px;
+}
+
 .sidebar-link.active {
   background-color: var(--brand-lime-bg);
   border-color: var(--brand-lime-border);
@@ -933,9 +986,18 @@ a {
 }
 
 .inner-main {
-  flex: 1;
+  display: block;
+  width: auto;
+  max-width: 100%;
   min-width: 0;
-  padding: 24px 32px;
+  margin-left: var(--sidebar-width);
+  padding: 24px 28px;
+  transition: margin-left 250ms cubic-bezier(0.4, 0, 0.2, 1);
+  overflow-x: clip;
+}
+
+.console-shell.sidebar-collapsed .inner-main {
+  margin-left: 0;
 }
 
 .inner-topbar {
@@ -943,7 +1005,33 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
   margin-bottom: 24px;
+}
+
+.btn-icon-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-icon-toggle:hover {
+  background-color: var(--bg-card-hover);
+  border-color: var(--brand-lime-border);
+  color: var(--brand-lime-bright);
+}
+
+.btn-icon-toggle:focus-visible {
+  outline: 2px solid var(--brand-lime-bright);
+  outline-offset: 2px;
 }
 
 .placeholder-panel {
@@ -1052,7 +1140,6 @@ a {
    Responsive Breakpoints
    ========================================================================== */
 @media (max-width: 1024px) {
-  .kpi-grid,
   .status-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1067,29 +1154,25 @@ a {
   }
 }
 
+@media (max-width: 899px) {
+  .inner-main {
+    margin-left: 0 !important;
+    padding: 18px 16px;
+  }
+}
+
 @media (max-width: 720px) {
   .hero-chips,
-  .kpi-grid,
   .status-strip,
   .module-grid,
   .pipeline-strip {
     grid-template-columns: 1fr;
   }
+  .attention-row {
+    grid-template-columns: 1fr;
+  }
   .top-nav-links {
     display: none;
-  }
-  .console-shell {
-    flex-direction: column;
-  }
-  .sidebar {
-    width: 100%;
-    border-right: none;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-  .console-shell.sidebar-collapsed .sidebar {
-    height: 0;
-    width: 100%;
-    border-bottom: none;
   }
 }
 
@@ -1107,14 +1190,14 @@ a {
 
 .monitor-kpi-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
   gap: 14px;
   margin-bottom: 14px;
 }
 
 .monitor-vector-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
   gap: 12px;
   margin-bottom: 22px;
 }
@@ -1197,6 +1280,12 @@ a {
   min-height: 350px;
 }
 
+.tab-panel {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .filter-bar {
   display: flex;
   align-items: flex-end;
@@ -1207,13 +1296,15 @@ a {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   padding: 14px 16px;
+  max-width: 100%;
 }
 
 .filter-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  min-width: 210px;
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .filter-field label {
@@ -1239,11 +1330,14 @@ a {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .table-scroll {
   overflow-x: auto;
   width: 100%;
+  max-width: 100%;
 }
 
 .soc-table {
