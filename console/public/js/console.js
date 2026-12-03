@@ -6,6 +6,11 @@
 (function () {
   "use strict";
 
+  if (window.__jecrcConsoleInitialized) {
+    return;
+  }
+  window.__jecrcConsoleInitialized = true;
+
   function getConsoleTimeZone() {
     var meta = document.querySelector('meta[name="console-timezone"]');
     return (meta && meta.getAttribute("content")) || "Asia/Kolkata";
@@ -514,15 +519,47 @@
     var modal = document.getElementById("clear-logs-modal");
     var cancelBtn = document.getElementById("btn-cancel-clear");
     var confirmBtn = document.getElementById("btn-confirm-clear");
+    var confirmInput = document.getElementById("clear-confirm-input");
+    var triageNote = document.getElementById("clear-modal-triage-note");
     var modalStatus = document.getElementById("clear-modal-status");
 
     if (!openBtn || !modal) {
       return;
     }
 
+    function hasDisplayedTriageReport() {
+      var container = document.getElementById("triage-report-container");
+      if (!container) {
+        return false;
+      }
+      return Boolean(
+        container.querySelector(".triage-summary-box, .report-details-stack, .report-h1, .report-p")
+      );
+    }
+
+    function syncConfirmState() {
+      if (!confirmBtn) return;
+      var typed = confirmInput ? confirmInput.value.trim() : "";
+      confirmBtn.disabled = typed !== "RESET";
+    }
+
     function closeModal() {
       modal.classList.add("hidden");
-      openBtn.focus();
+      if (confirmInput) {
+        confirmInput.value = "";
+      }
+      if (confirmBtn) {
+        confirmBtn.disabled = true;
+      }
+      if (modalStatus) {
+        modalStatus.textContent = "";
+      }
+      var demoBtn = document.getElementById("btn-demo-tools");
+      if (demoBtn) {
+        demoBtn.focus();
+      } else {
+        openBtn.focus();
+      }
     }
 
     openBtn.addEventListener("click", function () {
@@ -530,14 +567,27 @@
       var demoBtn = document.getElementById("btn-demo-tools");
       if (demoMenu) demoMenu.classList.add("hidden");
       if (demoBtn) demoBtn.setAttribute("aria-expanded", "false");
+      if (triageNote) {
+        triageNote.classList.toggle("hidden", !hasDisplayedTriageReport());
+      }
+      if (confirmInput) {
+        confirmInput.value = "";
+      }
+      syncConfirmState();
       if (modalStatus) {
         modalStatus.textContent = "";
       }
       modal.classList.remove("hidden");
-      if (cancelBtn) {
+      if (confirmInput) {
+        confirmInput.focus();
+      } else if (cancelBtn) {
         cancelBtn.focus();
       }
     });
+
+    if (confirmInput) {
+      confirmInput.addEventListener("input", syncConfirmState);
+    }
 
     if (cancelBtn) {
       cancelBtn.addEventListener("click", closeModal);
@@ -551,6 +601,13 @@
 
     if (confirmBtn) {
       confirmBtn.addEventListener("click", async function () {
+        if (confirmInput && confirmInput.value.trim() !== "RESET") {
+          if (modalStatus) {
+            modalStatus.textContent = "Please type RESET to confirm.";
+          }
+          syncConfirmState();
+          return;
+        }
         confirmBtn.disabled = true;
         try {
           var res = await fetch("/console-api/clear-logs", {
@@ -567,7 +624,11 @@
             if (modalStatus) {
               modalStatus.textContent = body.error || "Failed to reset logs.";
             }
+            syncConfirmState();
             return;
+          }
+          if (confirmInput) {
+            confirmInput.value = "";
           }
           modal.classList.add("hidden");
           await triggerActiveRefresh();
@@ -575,8 +636,7 @@
           if (modalStatus) {
             modalStatus.textContent = "Unable to contact console server.";
           }
-        } finally {
-          confirmBtn.disabled = false;
+          syncConfirmState();
         }
       });
     }

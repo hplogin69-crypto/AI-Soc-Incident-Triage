@@ -706,4 +706,45 @@ describe("JECRC SOC Console Phase M2", () => {
     assert.equal(rendered.text.includes("&lt;script&gt;alert(&#39;code&#39;)&lt;/script&gt;"), true);
     assert.equal(rendered.text.includes("&lt;img src=x onerror=&#34;alert(2)&#34;&gt;"), true);
   });
+
+  it("wires Reset demo logs cleanly once per page on every inner page including Triage with RESET gate and evidence notice", async () => {
+    const app = createApp({ config: TEST_CONFIG, engineClient: makeMockEngineClient() });
+    const agent = await loginAgent(app);
+
+    const innerRoutes = ["/live-monitor", "/triage", "/incidents", "/playbooks", "/osint"];
+    for (const route of ["/", ...innerRoutes]) {
+      const res = await agent.get(route).expect(200);
+      // Shared console.js and time-format.js must load exactly once (preventing double-toggle bug)
+      const consoleScripts = res.text.match(/src="\/js\/console\.js"/g) || [];
+      const timeScripts = res.text.match(/src="\/js\/time-format\.js"/g) || [];
+      assert.equal(consoleScripts.length, 1, `Expected exactly 1 /js/console.js script on ${route}`);
+      assert.equal(timeScripts.length, 1, `Expected exactly 1 /js/time-format.js script on ${route}`);
+
+      // Shared Demo tools control + Reset confirmation dialog with RESET input
+      assert.equal(res.text.includes('id="btn-demo-tools"'), true, `Missing #btn-demo-tools on ${route}`);
+      assert.equal(res.text.includes('id="btn-open-clear-modal"'), true, `Missing #btn-open-clear-modal on ${route}`);
+      assert.equal(res.text.includes('id="clear-logs-modal"'), true, `Missing #clear-logs-modal on ${route}`);
+      assert.equal(res.text.includes('id="clear-confirm-input"'), true, `Missing #clear-confirm-input on ${route}`);
+      assert.equal(res.text.includes('id="btn-cancel-clear"'), true, `Missing #btn-cancel-clear on ${route}`);
+      assert.match(res.text, /id="btn-confirm-clear"[^>]*disabled/);
+      assert.equal(
+        res.text.includes(
+          "This also deletes the evidence this report is based on. The report stays on screen, but its source events will no longer exist."
+        ),
+        true,
+        `Missing triage evidence note element on ${route}`
+      );
+    }
+
+    // Forged POST /console-api/clear-logs without CSRF fails 403; valid CSRF succeeds 200
+    await agent.post("/console-api/clear-logs").send({ confirm: true }).expect(403);
+    const triagePage = await agent.get("/triage").expect(200);
+    const csrf = extractCsrfToken(triagePage.text);
+    const clearOk = await agent
+      .post("/console-api/clear-logs")
+      .set("X-CSRF-Token", csrf)
+      .send({ confirm: true })
+      .expect(200);
+    assert.equal(clearOk.body.ok, true);
+  });
 });

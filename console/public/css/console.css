@@ -1287,9 +1287,22 @@ a {
 }
 
 .modal-box p {
-  margin: 0 0 20px;
+  margin: 0 0 14px;
   color: var(--text-secondary);
   font-size: 0.92rem;
+}
+
+.clear-modal-warning {
+  background-color: rgba(234, 179, 8, 0.12);
+  border-left: 3px solid #eab308;
+  padding: 10px 12px;
+  border-radius: 6px;
+  color: #fde047 !important;
+  font-size: 0.86rem !important;
+}
+
+.modal-confirm-field {
+  margin-bottom: 12px;
 }
 
 .modal-actions {

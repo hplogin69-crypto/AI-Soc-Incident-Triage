@@ -2,10 +2,15 @@
   <div class="modal-box">
     <h3 id="clear-modal-title">Reset Demo Logs</h3>
     <p>This deletes the current log file (<span class="mono">logs/live_server.log</span>) and cannot be undone. Active IP quarantine rules are preserved.</p>
+    <p id="clear-modal-triage-note" class="clear-modal-warning hidden">This also deletes the evidence this report is based on. The report stays on screen, but its source events will no longer exist.</p>
+    <div class="form-field modal-confirm-field">
+      <label for="clear-confirm-input">Type <span class="mono">RESET</span> to confirm</label>
+      <input type="text" id="clear-confirm-input" autocomplete="off" spellcheck="false" placeholder="RESET" />
+    </div>
     <p id="clear-modal-status" class="kpi-meta"></p>
     <div class="modal-actions">
       <button type="button" id="btn-cancel-clear" class="btn btn-secondary btn-sm">Cancel</button>
-      <button type="button" id="btn-confirm-clear" class="btn btn-danger btn-sm">Reset demo logs</button>
+      <button type="button" id="btn-confirm-clear" class="btn btn-danger btn-sm" disabled>Reset demo logs</button>
     </div>
   </div>
 </div>
