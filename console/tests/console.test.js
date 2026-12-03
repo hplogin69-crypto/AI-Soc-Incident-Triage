@@ -5,6 +5,8 @@
  */
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { describe, it } = require("node:test");
 const bcrypt = require("bcryptjs");
 const request = require("supertest");
@@ -61,6 +63,8 @@ function makeMockEngineClient(overrides = {}) {
           status: "New",
           notes: "",
           updated_at: null,
+          recommended_playbook_id: "sqli",
+          playbook_progress: {},
           events: [
             {
               timestamp: "2026-12-02T10:00:00Z",
@@ -101,9 +105,60 @@ function makeMockEngineClient(overrides = {}) {
           status: "New",
           notes: "",
           updated_at: null,
+          recommended_playbook_id: "recon",
+          playbook_progress: {},
           events: [],
         },
       ];
+  const mockPlaybooksCatalog = [
+    {
+      id: "bruteforce",
+      title: "Brute Force Attack (T1110)",
+      mitre_id: "T1110",
+      severity: "High",
+      summary: "Contain brute force login attempts.",
+      phases: [
+        { name: "Detection & Analysis", steps: [{ id: "bf-det-1", label: "Check Live Threat Monitor (/live-monitor)" }] },
+        { name: "Containment", steps: [{ id: "bf-con-1", label: "Click Quarantine IP on Incidents (/incidents)" }] },
+      ],
+    },
+    {
+      id: "sqli",
+      title: "SQL Injection (T1190)",
+      mitre_id: "T1190",
+      severity: "Critical",
+      summary: "Contain SQLi probes.",
+      phases: [
+        { name: "Detection & Analysis", steps: [{ id: "sqli-det-1", label: "Review SQLi Flagged Events on /live-monitor" }] },
+        { name: "Containment", steps: [{ id: "sqli-con-1", label: "Click Quarantine IP on Incidents (/incidents)" }] },
+        { name: "Post-Incident", steps: [{ id: "sqli-post-1", label: "Run AI Incident Triage and Download 1-Page PDF on /triage" }] },
+      ],
+    },
+    {
+      id: "xss",
+      title: "Cross-Site Scripting (T1190)",
+      mitre_id: "T1190",
+      severity: "High",
+      summary: "Contain XSS payloads.",
+      phases: [{ name: "Detection & Analysis", steps: [{ id: "xss-det-1", label: "Inspect XSS payloads" }] }],
+    },
+    {
+      id: "recon",
+      title: "Reconnaissance / Probing (T1595)",
+      mitre_id: "T1595",
+      severity: "Medium",
+      summary: "Triage recon scans.",
+      phases: [{ name: "Detection & Analysis", steps: [{ id: "rec-det-1", label: "Check recon hits" }] }],
+    },
+    {
+      id: "account-compromise",
+      title: "Possible Account Compromise (T1078 / T1110)",
+      mitre_id: "T1078 / T1110",
+      severity: "Critical",
+      summary: "Respond to login success after brute force.",
+      phases: [{ name: "Containment", steps: [{ id: "comp-con-1", label: "Quarantine attacker IP" }] }],
+    },
+  ];
 
   const client = {
     blockCalls,
@@ -283,6 +338,8 @@ function makeMockEngineClient(overrides = {}) {
           status: saved.status || inc.status,
           notes: saved.notes !== undefined ? saved.notes : inc.notes,
           updated_at: saved.updated_at || inc.updated_at,
+          recommended_playbook_id: inc.recommended_playbook_id || "recon",
+          playbook_progress: saved.playbook_progress || inc.playbook_progress || {},
         };
       });
       return {
@@ -322,6 +379,7 @@ function makeMockEngineClient(overrides = {}) {
         throw err;
       }
       caseState[id] = {
+        ...(caseState[id] || {}),
         status,
         notes: String(notes || ""),
         updated_at: "2026-12-02T10:20:00Z",
@@ -329,6 +387,66 @@ function makeMockEngineClient(overrides = {}) {
       const snap = await client.fetchIncidentsSnapshot();
       const updated = snap.incidentsPayload.incidents.find((i) => i.id === id);
       return { status: "updated", incident: updated };
+    },
+    async fetchPlaybooksSnapshot() {
+      const incSnap = await client.fetchIncidentsSnapshot();
+      return {
+        engineOnline: true,
+        engineError: null,
+        portalStatus: incSnap.portalStatus,
+        playbooksPayload: {
+          nist_note:
+            "Phases follow the classic incident-handling lifecycle; see NIST SP 800-61 Rev. 3 (2025), which supersedes Rev. 2 and aligns incident response with CSF 2.0.",
+          playbooks: mockPlaybooksCatalog,
+        },
+        incidentsPayload: incSnap.incidentsPayload,
+      };
+    },
+    async updateIncidentPlaybook(id, { playbookId, checkedSteps }) {
+      const target = baseIncidents.find((i) => i.id === id);
+      if (!target) {
+        const err = new Error("Not found");
+        err.status = 404;
+        err.detail = `Incident '${id}' not found.`;
+        throw err;
+      }
+      const pb = mockPlaybooksCatalog.find((p) => p.id === playbookId);
+      if (!pb) {
+        const err = new Error("Invalid playbook");
+        err.status = 400;
+        err.detail = `Unknown playbook '${playbookId}'.`;
+        throw err;
+      }
+      const validIds = pb.phases.flatMap((ph) => ph.steps.map((s) => s.id));
+      const cleanList = Array.isArray(checkedSteps) ? checkedSteps.map(String) : [];
+      for (const sid of cleanList) {
+        if (!validIds.includes(sid)) {
+          const err = new Error("Invalid step");
+          err.status = 400;
+          err.detail = `Invalid step ID '${sid}' for playbook '${playbookId}'.`;
+          throw err;
+        }
+      }
+      const prevCase = caseState[id] || {};
+      const nextProgress = {
+        ...(prevCase.playbook_progress || target.playbook_progress || {}),
+        [playbookId]: validIds.filter((sid) => cleanList.includes(sid)),
+      };
+      caseState[id] = {
+        ...prevCase,
+        status: prevCase.status || target.status,
+        notes: prevCase.notes !== undefined ? prevCase.notes : target.notes,
+        updated_at: "2026-12-02T10:25:00Z",
+        playbook_progress: nextProgress,
+      };
+      const snap = await client.fetchIncidentsSnapshot();
+      const updated = snap.incidentsPayload.incidents.find((i) => i.id === id);
+      return {
+        status: "updated",
+        playbook_id: playbookId,
+        checked_steps: nextProgress[playbookId],
+        incident: updated,
+      };
     },
   };
 
@@ -490,11 +608,12 @@ describe("JECRC SOC Console Phase M2", () => {
     const homeRes = await agent.get("/").expect(200);
     assert.equal(homeRes.text.includes('title="2026-12-02T10:00:05Z"'), true);
     assert.equal(homeRes.text.includes("02 Dec, 15:30:05 IST"), true);
-    // Built Live Threat Monitor, AI Incident Triage, & Incidents modules have links; unbuilt modules stay "Coming soon" without links
+    // Built Live Threat Monitor, AI Incident Triage, Incidents, & Playbooks modules have links; OSINT stays "Coming soon" without links
     assert.equal(homeRes.text.includes('href="/live-monitor"'), true);
     assert.equal(homeRes.text.includes('href="/triage" class="module-card"'), true);
     assert.equal(homeRes.text.includes('href="/incidents" class="module-card"'), true);
-    assert.equal(homeRes.text.includes('href="/playbooks" class="module-card"'), false);
+    assert.equal(homeRes.text.includes('href="/playbooks" class="module-card"'), true);
+    assert.equal(homeRes.text.includes('href="/osint" class="module-card"'), false);
   });
 
   it("renders Live Threat Monitor with empty logs cleanly and escapes XSS payloads in logs/events", async () => {
@@ -924,6 +1043,8 @@ describe("JECRC SOC Console Phase M2", () => {
           status: "New",
           notes: "",
           updated_at: null,
+          recommended_playbook_id: "sqli",
+          playbook_progress: {},
           events: [],
         },
       ],
@@ -987,5 +1108,133 @@ describe("JECRC SOC Console Phase M2", () => {
     assert.equal(saved.body.ok, true);
     assert.equal(saved.body.incident.status, "Contained");
     assert.equal(saved.body.incident.notes, "Blocked & verified");
+  });
+
+  it("wires Playbooks page with Start playbook link, saved progress, NIST Rev. 3 note, no localStorage, and handover export headers", async () => {
+    const customIncidents = [
+      {
+        id: "INC-20261202-sq11",
+        ip: "203.0.113.44",
+        local_test_traffic: false,
+        traffic_label: "External / Simulated IP",
+        severity: "Critical",
+        stage_chain: ["Recon", "Injection/XSS"],
+        mitre_ids: ["T1595", "T1190"],
+        endpoints: ["/.env", "/courses"],
+        event_count: 2,
+        first_seen: "2026-12-02T10:00:00Z",
+        last_seen: "2026-12-02T10:05:00Z",
+        blocked: false,
+        containment_state: "Uncontained",
+        status: "Investigating",
+        notes: "",
+        updated_at: null,
+        recommended_playbook_id: "sqli",
+        playbook_progress: { sqli: ["sqli-det-1"] },
+        events: [],
+      },
+    ];
+    const app = createApp({
+      config: TEST_CONFIG,
+      engineClient: makeMockEngineClient({ incidents: customIncidents }),
+    });
+
+    // Unauthenticated access checks
+    await request(app).get("/playbooks").expect(302);
+    await request(app).get("/console-api/playbooks-data").expect(401);
+    await request(app)
+      .patch("/console-api/incidents/INC-20261202-sq11/playbook")
+      .send({ playbookId: "sqli", checkedSteps: ["sqli-det-1"] })
+      .expect(401);
+    await request(app)
+      .post("/console-api/playbooks/handover")
+      .send({ notes: "Shift note" })
+      .expect(401);
+
+    const agent = await loginAgent(app);
+
+    // 1. Incidents page has "Start playbook" link pointing to matching playbook + incident
+    const incPage = await agent.get("/incidents").expect(200);
+    assert.equal(
+      incPage.text.includes('href="/playbooks?incident=INC-20261202-sq11&playbook=sqli"'),
+      true
+    );
+    assert.equal(incPage.text.includes("Start playbook"), true);
+
+    // 2. Opening Start playbook target renders NIST SP 800-61 Rev. 3 note, progress bar, daily checklist, and saved progress
+    const pbPage = await agent
+      .get("/playbooks?incident=INC-20261202-sq11&playbook=sqli")
+      .expect(200);
+    const csrf = extractCsrfToken(pbPage.text);
+    assert.equal(pbPage.text.includes("NIST SP 800-61 Rev. 3 (2025)"), true);
+    assert.equal(pbPage.text.includes("which supersedes Rev. 2"), true);
+    assert.equal(pbPage.text.includes("Daily Shift Checklist"), true);
+    assert.equal(pbPage.text.includes('role="progressbar"'), true);
+    assert.equal(pbPage.text.includes("INC-20261202-sq11"), true);
+    assert.equal(pbPage.text.includes("SQL Injection (T1190)"), true);
+
+    // 3. CSRF and step validation on playbook progress PATCH
+    await agent
+      .patch("/console-api/incidents/INC-20261202-sq11/playbook")
+      .send({ playbookId: "sqli", checkedSteps: ["sqli-det-1", "sqli-con-1"] })
+      .expect(403);
+
+    await agent
+      .patch("/console-api/incidents/INC-20261202-sq11/playbook")
+      .set("X-CSRF-Token", csrf)
+      .send({ playbookId: "sqli", checkedSteps: ["invalid-step-id"] })
+      .expect(400);
+
+    const saved = await agent
+      .patch("/console-api/incidents/INC-20261202-sq11/playbook")
+      .set("X-CSRF-Token", csrf)
+      .send({ playbookId: "sqli", checkedSteps: ["sqli-det-1", "sqli-con-1"] })
+      .expect(200);
+    assert.equal(saved.body.ok, true);
+    assert.deepEqual(saved.body.incident.playbook_progress.sqli, ["sqli-det-1", "sqli-con-1"]);
+
+    const pbApi = await agent.get("/console-api/playbooks-data").expect(200);
+    assert.deepEqual(pbApi.body.incidents[0].playbookProgress.sqli, ["sqli-det-1", "sqli-con-1"]);
+
+    // 4. Shift handover export validates CSRF + 2000-char cap + plain text download headers
+    await agent
+      .post("/console-api/playbooks/handover")
+      .send({ notes: "Forged", checklist: [] })
+      .expect(403);
+
+    await agent
+      .post("/console-api/playbooks/handover")
+      .set("X-CSRF-Token", csrf)
+      .send({ notes: "x".repeat(2001), checklist: [] })
+      .expect(400);
+
+    const handoverRes = await agent
+      .post("/console-api/playbooks/handover")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        activeIncidentId: "INC-20261202-sq11",
+        activePlaybookTitle: "SQL Injection (T1190)",
+        progressText: "2/3 steps (67%)",
+        chk_health: "on",
+        notes: "Handover note <script>alert(1)</script> & clean follow-up.",
+      })
+      .expect(200);
+    assert.match(String(handoverRes.headers["content-type"] || ""), /^text\/plain/i);
+    assert.equal(
+      handoverRes.headers["content-disposition"],
+      'attachment; filename="jecrc_soc_shift_handover.txt"'
+    );
+    assert.equal(handoverRes.headers["x-content-type-options"], "nosniff");
+    assert.equal(handoverRes.text.includes("NIST SP 800-61 Rev. 3 (2025)"), true);
+    assert.equal(handoverRes.text.includes("INC-20261202-sq11"), true);
+    assert.equal(handoverRes.text.includes("[X] DONE"), true);
+
+    // 5. Client-side playbooks.js code (excluding comments) must never call localStorage or assign innerHTML
+    const clientJs = fs
+      .readFileSync(path.join(__dirname, "..", "public", "js", "playbooks.js"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    assert.equal(clientJs.includes("localStorage"), false);
+    assert.equal(clientJs.includes("innerHTML"), false);
   });
 });

@@ -218,6 +218,16 @@
       actions.appendChild(quarBtn);
     }
 
+    var pbLink = document.createElement("a");
+    pbLink.href =
+      "/playbooks?incident=" +
+      encodeURIComponent(inc.id) +
+      "&playbook=" +
+      encodeURIComponent(inc.recommendedPlaybookId || "recon");
+    pbLink.className = "btn btn-secondary btn-sm btn-start-playbook";
+    pbLink.textContent = "Start playbook";
+    actions.appendChild(pbLink);
+
     var triageLink = document.createElement("a");
     triageLink.href = "/triage";
     triageLink.className = "btn btn-secondary btn-sm";

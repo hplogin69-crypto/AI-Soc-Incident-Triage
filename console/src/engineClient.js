@@ -253,6 +253,51 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     });
   }
 
+  async function fetchPlaybooksSnapshot() {
+    const [pbRes, incRes] = await Promise.allSettled([
+      requestJson("/api/playbooks"),
+      requestJson("/api/incidents", { timeoutMs: Math.max(timeoutMs, 5000) }),
+    ]);
+    const [portalRes] = await Promise.allSettled([requestJson("/api/portal-status")]);
+
+    const anyReachable =
+      pbRes.status === "fulfilled" ||
+      incRes.status === "fulfilled" ||
+      portalRes.status === "fulfilled";
+
+    if (!anyReachable) {
+      return {
+        engineOnline: false,
+        engineError: "Engine offline (127.0.0.1:8000 is unreachable).",
+        portalStatus: null,
+        playbooksPayload: null,
+        incidentsPayload: null,
+      };
+    }
+
+    return {
+      engineOnline: true,
+      engineError: null,
+      portalStatus: portalRes.status === "fulfilled" ? portalRes.value : null,
+      playbooksPayload: pbRes.status === "fulfilled" ? pbRes.value : null,
+      incidentsPayload: incRes.status === "fulfilled" ? incRes.value : null,
+    };
+  }
+
+  async function updateIncidentPlaybook(incidentId, { playbookId, checkedSteps }) {
+    return requestJson(
+      `/api/incidents/${encodeURIComponent(String(incidentId || "").trim())}/playbook`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playbook_id: String(playbookId || "").trim(),
+          checked_steps: Array.isArray(checkedSteps) ? checkedSteps.map(String) : [],
+        }),
+      }
+    );
+  }
+
   async function clearLogs() {
     return requestJson("/api/logs?confirm=true", { method: "DELETE" });
   }
@@ -262,9 +307,11 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     fetchMonitorSnapshot,
     fetchTriageSnapshot,
     fetchIncidentsSnapshot,
+    fetchPlaybooksSnapshot,
     blockIp,
     unblockIp,
     updateIncident,
+    updateIncidentPlaybook,
     runTriage,
     generatePdfReport,
     clearLogs,
@@ -275,6 +322,7 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     getLogs: (limit = 100) => requestJson(`/api/logs?limit=${encodeURIComponent(limit)}`),
     getBlocklist: () => requestJson("/api/blocklist"),
     getIncidents: () => requestJson("/api/incidents", { timeoutMs: Math.max(timeoutMs, 5000) }),
+    getPlaybooks: () => requestJson("/api/playbooks"),
   };
 }
 

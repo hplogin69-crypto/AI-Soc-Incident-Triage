@@ -56,9 +56,9 @@ const MODULES = [
     href: "/playbooks",
     name: "SOC Playbooks",
     tag: "SOP",
-    exists: false,
-    status: "Coming soon",
-    description: "Interactive MITRE ATT&CK standard operating procedures and analyst checklists.",
+    exists: true,
+    status: "Ready",
+    description: "Classic 5-phase response playbooks with per-incident tracking and shift handover export.",
   },
   {
     id: "osint",
@@ -589,6 +589,7 @@ function buildIncidentsViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
       badgeClass: severityBadgeClass(severity),
       stageChain,
       stageChainDisplay: stageChain.length ? stageChain.join(" \u2192 ") : "Observed",
+      recommendedPlaybookId: String((inc && inc.recommended_playbook_id) || "recon"),
       mitreIds,
       endpoints,
       eventCount: Number((inc && inc.event_count) || events.length),
@@ -605,6 +606,10 @@ function buildIncidentsViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
         ? String(inc.status)
         : "New",
       notes: String((inc && inc.notes) || ""),
+      playbookProgress:
+        inc && inc.playbook_progress && typeof inc.playbook_progress === "object"
+          ? inc.playbook_progress
+          : {},
       updatedAt,
       updatedAtDisplay: updatedAt ? formatDisplayTimestamp(updatedAt, timeZone) : "",
       events,
@@ -635,6 +640,101 @@ function buildIncidentsViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
   };
 }
 
+const DEFAULT_NIST_NOTE =
+  "Phases follow the classic incident-handling lifecycle; see NIST SP 800-61 Rev. 3 (2025), which supersedes Rev. 2 and aligns incident response with CSF 2.0.";
+
+function buildPlaybooksViewModel(snapshot, timeZone = DEFAULT_TIMEZONE, queryParams = {}) {
+  const engineOnline = Boolean(snapshot && snapshot.engineOnline);
+  const portal = (snapshot && snapshot.portalStatus) || null;
+  const playbooksPayload = (snapshot && snapshot.playbooksPayload) || null;
+  const incidentsPayload = (snapshot && snapshot.incidentsPayload) || null;
+
+  const portalOnline = Boolean(engineOnline && portal && portal.online);
+  const portalCheckedAt =
+    engineOnline && portal && portal.checked_at ? String(portal.checked_at) : "";
+  const updatedRaw = portalCheckedAt || new Date().toISOString();
+  const updatedTimeDisplay = formatTimeOnly(updatedRaw, timeZone);
+
+  const rawPlaybooks =
+    playbooksPayload && Array.isArray(playbooksPayload.playbooks)
+      ? playbooksPayload.playbooks
+      : [];
+  const playbooks = rawPlaybooks.map((pb) => ({
+    id: String((pb && pb.id) || ""),
+    title: String((pb && pb.title) || ""),
+    mitreId: String((pb && pb.mitre_id) || ""),
+    severity: String((pb && pb.severity) || "Medium"),
+    badgeClass: severityBadgeClass(pb && pb.severity),
+    summary: String((pb && pb.summary) || ""),
+    phases: Array.isArray(pb && pb.phases)
+      ? pb.phases.map((ph) => ({
+          name: String((ph && ph.name) || ""),
+          steps: Array.isArray(ph && ph.steps)
+            ? ph.steps.map((st) => ({
+                id: String((st && st.id) || ""),
+                label: String((st && st.label) || ""),
+              }))
+            : [],
+        }))
+      : [],
+  }));
+
+  const rawIncidents =
+    engineOnline && incidentsPayload && Array.isArray(incidentsPayload.incidents)
+      ? incidentsPayload.incidents
+      : [];
+  const incidentsList = rawIncidents.map((inc) => {
+    const firstSeen = String((inc && inc.first_seen) || "");
+    return {
+      id: String((inc && inc.id) || ""),
+      ip: String((inc && inc.ip) || "unknown"),
+      severity: String((inc && inc.severity) || "Info"),
+      badgeClass: severityBadgeClass(inc && inc.severity),
+      status: String((inc && inc.status) || "New"),
+      stageChainDisplay: Array.isArray(inc && inc.stage_chain)
+        ? inc.stage_chain.join(" \u2192 ")
+        : "Observed",
+      recommendedPlaybookId: String((inc && inc.recommended_playbook_id) || "recon"),
+      playbookProgress:
+        inc && inc.playbook_progress && typeof inc.playbook_progress === "object"
+          ? inc.playbook_progress
+          : {},
+      firstSeenDisplay: formatDisplayTimestamp(firstSeen, timeZone) || "Unknown",
+    };
+  });
+
+  const reqIncident = String((queryParams && queryParams.incident) || "").trim();
+  const matchedIncident = incidentsList.find((i) => i.id === reqIncident) || null;
+  const selectedIncidentId = matchedIncident ? matchedIncident.id : "";
+
+  const reqPlaybook = String((queryParams && queryParams.playbook) || "").trim();
+  const validPlaybookIds = new Set(playbooks.map((p) => p.id));
+  let selectedPlaybookId = "";
+  if (reqPlaybook && validPlaybookIds.has(reqPlaybook)) {
+    selectedPlaybookId = reqPlaybook;
+  } else if (matchedIncident && validPlaybookIds.has(matchedIncident.recommendedPlaybookId)) {
+    selectedPlaybookId = matchedIncident.recommendedPlaybookId;
+  } else if (playbooks.length > 0) {
+    selectedPlaybookId = playbooks[0].id;
+  }
+
+  return {
+    engineOnline,
+    engineError: (snapshot && snapshot.engineError) || null,
+    consoleTimezone: timeZone,
+    timeZoneAbbr: getZoneAbbreviation(timeZone),
+    updatedAtRaw: updatedRaw,
+    updatedAtTimeOnly: updatedTimeDisplay,
+    portalOnline,
+    portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
+    nistNote: String((playbooksPayload && playbooksPayload.nist_note) || DEFAULT_NIST_NOTE),
+    playbooks,
+    incidents: incidentsList,
+    selectedIncidentId,
+    selectedPlaybookId,
+  };
+}
+
 module.exports = {
   MODULES,
   PIPELINE_STEPS,
@@ -647,4 +747,5 @@ module.exports = {
   buildMonitorViewModel,
   buildTriageViewModel,
   buildIncidentsViewModel,
+  buildPlaybooksViewModel,
 };

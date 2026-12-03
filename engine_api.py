@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 from ai_triage import run_ai_triage
 import blocklist
 import incidents
+import playbooks_catalog
 from log_analyzer import analyze_logs, read_logs_from_file
 from report_generator import generate_pdf_report
 
@@ -242,6 +243,27 @@ class UpdateIncidentRequest(BaseModel):
 class UpdateIncidentResponse(BaseModel):
     status: str = Field(..., examples=["updated"])
     incident: Dict[str, Any]
+
+
+class PlaybooksResponse(BaseModel):
+    nist_note: str
+    phases: List[str]
+    playbooks: List[Dict[str, Any]]
+
+
+class UpdateIncidentPlaybookRequest(BaseModel):
+    playbook_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="Canonical playbook ID (e.g. bruteforce, sqli, xss, recon, account-compromise).",
+        examples=["sqli"],
+    )
+    checked_steps: List[str] = Field(
+        default_factory=list,
+        description="Full list of checked fixed step IDs for this playbook (idempotent replacement).",
+        examples=[["sqli-det-1", "sqli-con-1"]],
+    )
 
 
 # ==============================================================================
@@ -625,6 +647,53 @@ def patch_incident(
         incident_id=incident_id,
         status_value=payload.status,
         notes_value=payload.notes,
+        valid_incident_ids=[inc["id"] for inc in current],
+        file_path=INCIDENTS_FILE,
+    )
+    if not ok:
+        raise HTTPException(status_code=code, detail=msg)
+
+    refreshed, _ = _correlate_current_incidents()
+    updated = next((inc for inc in refreshed if inc["id"] == incident_id), None)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Incident '{incident_id}' no longer exists.",
+        )
+    return UpdateIncidentResponse(status="updated", incident=updated)
+
+
+@app.get(
+    "/api/playbooks",
+    response_model=PlaybooksResponse,
+    summary="List Canonical SOC Incident Playbooks",
+    description="Returns the 5 console-specific incident response playbooks with classic lifecycle phases and NIST SP 800-61 Rev. 3 reference note.",
+    dependencies=[Depends(verify_api_key)],
+)
+def get_playbooks() -> PlaybooksResponse:
+    return PlaybooksResponse(
+        nist_note=playbooks_catalog.NIST_PLAYBOOK_NOTE,
+        phases=list(playbooks_catalog.CLASSIC_PHASES),
+        playbooks=playbooks_catalog.PLAYBOOKS,
+    )
+
+
+@app.patch(
+    "/api/incidents/{incident_id}/playbook",
+    response_model=UpdateIncidentResponse,
+    summary="Replace Checked Playbook Steps for an Incident",
+    description="Validates playbook_id and fixed checked_steps against the catalog and atomically replaces that playbook's progress in logs/incidents.json.",
+    dependencies=[Depends(verify_api_key)],
+)
+def patch_incident_playbook(
+    payload: UpdateIncidentPlaybookRequest,
+    incident_id: str = ApiPath(..., min_length=1, max_length=64, examples=["INC-20261203-1a2b"]),
+) -> UpdateIncidentResponse:
+    current, _ = _correlate_current_incidents()
+    ok, _record, msg, code = incidents.update_incident_playbook(
+        incident_id=incident_id,
+        playbook_id=payload.playbook_id,
+        checked_steps=payload.checked_steps,
         valid_incident_ids=[inc["id"] for inc in current],
         file_path=INCIDENTS_FILE,
     )

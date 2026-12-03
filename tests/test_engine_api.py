@@ -409,3 +409,78 @@ def test_incidents_full_log_case_management_and_reset_pruning(isolated_engine):
     cleared = client.delete("/api/logs?confirm=true", headers=auth_headers())
     assert cleared.status_code == 200
     assert json.loads(engine_api.INCIDENTS_FILE.read_text(encoding="utf-8")) == {}
+
+
+def test_playbooks_catalog_progress_persistence_and_stale_handling(isolated_engine):
+    client, log_file, _ = isolated_engine
+
+    # 1. Catalog endpoint exposes 5 playbooks and NIST SP 800-61 Rev. 3 note
+    catalog_res = client.get("/api/playbooks", headers=auth_headers())
+    assert catalog_res.status_code == 200
+    catalog = catalog_res.json()
+    assert len(catalog["playbooks"]) == 5
+    assert "NIST SP 800-61 Rev. 3 (2025)" in catalog["nist_note"]
+
+    # 2. Seed one SQLi incident
+    log_file.write_text(
+        json.dumps(
+            {
+                "timestamp": "2026-12-03T12:00:00+00:00",
+                "ip": "203.0.113.44",
+                "method": "GET",
+                "endpoint": "/courses",
+                "status": 200,
+                "inputs": {"query": "' UNION SELECT username FROM users--"},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    inc = client.get("/api/incidents", headers=auth_headers()).json()["incidents"][0]
+    inc_id = inc["id"]
+    assert inc["recommended_playbook_id"] == "sqli"
+
+    # Reject invalid step ID and unknown playbook ID
+    bad_step = client.patch(
+        f"/api/incidents/{inc_id}/playbook",
+        headers=auth_headers(),
+        json={"playbook_id": "sqli", "checked_steps": ["sqli-det-1", "invalid-step"]},
+    )
+    assert bad_step.status_code == 400
+
+    bad_pb = client.patch(
+        f"/api/incidents/{inc_id}/playbook",
+        headers=auth_headers(),
+        json={"playbook_id": "unknown-pb", "checked_steps": []},
+    )
+    assert bad_pb.status_code == 400
+
+    # Save progress + status notes together and ensure neither overwrites the other
+    pb_saved = client.patch(
+        f"/api/incidents/{inc_id}/playbook",
+        headers=auth_headers(),
+        json={"playbook_id": "sqli", "checked_steps": ["sqli-det-1", "sqli-con-1"]},
+    )
+    assert pb_saved.status_code == 200
+    assert pb_saved.json()["incident"]["playbook_progress"]["sqli"] == ["sqli-det-1", "sqli-con-1"]
+
+    case_saved = client.patch(
+        f"/api/incidents/{inc_id}",
+        headers=auth_headers(),
+        json={"status": "Investigating", "notes": "Tracking SQLi"},
+    )
+    assert case_saved.status_code == 200
+
+    # Inject a stale step ID on disk and verify GET /api/incidents silently ignores it
+    disk_cases = json.loads(engine_api.INCIDENTS_FILE.read_text(encoding="utf-8"))
+    disk_cases[inc_id]["playbook_progress"]["sqli"].append("stale-removed-step")
+    engine_api.INCIDENTS_FILE.write_text(json.dumps(disk_cases), encoding="utf-8")
+
+    reloaded = client.get("/api/incidents", headers=auth_headers()).json()["incidents"][0]
+    assert reloaded["status"] == "Investigating"
+    assert reloaded["playbook_progress"]["sqli"] == ["sqli-det-1", "sqli-con-1"]
+
+    # Deleting logs prunes saved case + playbook progress
+    cleared = client.delete("/api/logs?confirm=true", headers=auth_headers())
+    assert cleared.status_code == 200
+    assert json.loads(engine_api.INCIDENTS_FILE.read_text(encoding="utf-8")) == {}

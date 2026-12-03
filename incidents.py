@@ -14,12 +14,22 @@ import hashlib
 import ipaddress
 import json
 import os
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from log_analyzer import parse_iso_timestamp
+from playbooks_catalog import (
+    PLAYBOOKS_BY_ID,
+    get_valid_step_ids,
+    recommend_playbook_id,
+    sanitize_playbook_progress,
+)
+
+# Single lock serializing all reads and writes of logs/incidents.json
+_INCIDENTS_LOCK = threading.Lock()
 
 INCIDENTS_FILE = Path(__file__).resolve().parent / "logs" / "incidents.json"
 INCIDENT_WINDOW_MINUTES = 10
@@ -222,6 +232,10 @@ def correlate_incidents(
             raw_status = str(saved.get("status", "New")).strip()
             case_status = raw_status if raw_status in VALID_STATUSES else "New"
             raw_notes = str(saved.get("notes", ""))[:MAX_NOTES_LENGTH]
+            playbook_progress = sanitize_playbook_progress(saved.get("playbook_progress"))
+            recommended_pb = recommend_playbook_id(
+                stage_chain, [str(ev.get("type", "")) for ev in cluster]
+            )
 
             is_local = is_local_test_ip(ip)
             is_contained = ip in blocked_ips
@@ -234,6 +248,7 @@ def correlate_incidents(
                     "traffic_label": "Local test traffic" if is_local else "External / Simulated IP",
                     "severity": severity,
                     "stage_chain": stage_chain,
+                    "recommended_playbook_id": recommended_pb,
                     "mitre_ids": mitre_ids,
                     "endpoints": sorted(endpoints),
                     "event_count": len(cluster),
@@ -243,6 +258,7 @@ def correlate_incidents(
                     "containment_state": "Quarantined" if is_contained else ("Local / Protected" if is_local else "Uncontained"),
                     "status": case_status,
                     "notes": raw_notes,
+                    "playbook_progress": playbook_progress,
                     "updated_at": saved.get("updated_at"),
                     "events": timeline,
                 }
@@ -275,8 +291,7 @@ def validate_case_update(status_value: str, notes_value: str) -> Tuple[bool, str
     return True, clean_status, clean_notes, ""
 
 
-def load_incident_cases(file_path: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
-    """Defensively reads persisted incident case state from logs/incidents.json."""
+def _read_cases_unlocked(file_path: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
     target = file_path or INCIDENTS_FILE
     if not target.exists():
         return {}
@@ -296,8 +311,7 @@ def load_incident_cases(file_path: Optional[Path] = None) -> Dict[str, Dict[str,
         return {}
 
 
-def save_incident_cases(cases: Dict[str, Dict[str, Any]], file_path: Optional[Path] = None) -> bool:
-    """Atomically writes incident case state to logs/incidents.json via temp + fsync + os.replace."""
+def _write_cases_unlocked(cases: Dict[str, Dict[str, Any]], file_path: Optional[Path] = None) -> bool:
     target = file_path or INCIDENTS_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
     temp_file = target.parent / f"{target.name}.tmp.{uuid.uuid4().hex}"
@@ -317,6 +331,18 @@ def save_incident_cases(cases: Dict[str, Dict[str, Any]], file_path: Optional[Pa
         return False
 
 
+def load_incident_cases(file_path: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
+    """Defensively reads persisted incident case state from logs/incidents.json under lock."""
+    with _INCIDENTS_LOCK:
+        return _read_cases_unlocked(file_path=file_path)
+
+
+def save_incident_cases(cases: Dict[str, Dict[str, Any]], file_path: Optional[Path] = None) -> bool:
+    """Atomically writes incident case state to logs/incidents.json via temp + fsync + os.replace under lock."""
+    with _INCIDENTS_LOCK:
+        return _write_cases_unlocked(cases, file_path=file_path)
+
+
 def update_incident_case(
     incident_id: str,
     status_value: str,
@@ -324,7 +350,7 @@ def update_incident_case(
     valid_incident_ids: Iterable[str],
     file_path: Optional[Path] = None,
 ) -> Tuple[bool, Optional[Dict[str, Any]], str, int]:
-    """Validates and atomically updates persisted case status and notes for an active incident ID."""
+    """Validates and atomically updates persisted case status and notes while preserving playbook_progress."""
     active_set = set(valid_incident_ids)
     if incident_id not in active_set:
         return False, None, f"Incident '{incident_id}' not found in current telemetry.", 404
@@ -333,28 +359,94 @@ def update_incident_case(
     if not ok:
         return False, None, err, 400
 
-    cases = load_incident_cases(file_path=file_path)
-    record = {
-        "status": clean_status,
-        "notes": clean_notes,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }
-    cases[incident_id] = record
-    if not save_incident_cases(cases, file_path=file_path):
-        return False, None, "Failed to persist incident case file safely.", 500
-    return True, record, "Incident case updated.", 200
+    with _INCIDENTS_LOCK:
+        cases = _read_cases_unlocked(file_path=file_path)
+        existing = cases.get(incident_id) if isinstance(cases.get(incident_id), dict) else {}
+        preserved_progress = sanitize_playbook_progress(existing.get("playbook_progress"))
+        record = {
+            "status": clean_status,
+            "notes": clean_notes,
+            "playbook_progress": preserved_progress,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        cases[incident_id] = record
+        if not _write_cases_unlocked(cases, file_path=file_path):
+            return False, None, "Failed to persist incident case file safely.", 500
+        return True, record, "Incident case updated.", 200
+
+
+def update_incident_playbook(
+    incident_id: str,
+    playbook_id: str,
+    checked_steps: Iterable[str],
+    valid_incident_ids: Iterable[str],
+    file_path: Optional[Path] = None,
+) -> Tuple[bool, Optional[Dict[str, Any]], str, int]:
+    """
+    Validates playbook ID and fixed step IDs, then atomically replaces the full
+    checked_steps list for that playbook on the incident case record (idempotent).
+    """
+    active_set = set(valid_incident_ids)
+    if incident_id not in active_set:
+        return False, None, f"Incident '{incident_id}' not found in current telemetry.", 404
+
+    clean_pb = str(playbook_id or "").strip()
+    if clean_pb not in PLAYBOOKS_BY_ID:
+        return False, None, f"Unknown playbook ID '{clean_pb}'.", 400
+
+    allowed_steps = get_valid_step_ids(clean_pb)
+    allowed_set = set(allowed_steps)
+    requested_list = list(checked_steps) if checked_steps is not None else []
+    invalid_steps = [
+        str(step) for step in requested_list if not isinstance(step, str) or step not in allowed_set
+    ]
+    if invalid_steps:
+        return (
+            False,
+            None,
+            f"Invalid step ID(s) for playbook '{clean_pb}': {', '.join(invalid_steps)}.",
+            400,
+        )
+
+    requested_set = set(requested_list)
+    normalized_steps = [sid for sid in allowed_steps if sid in requested_set]
+
+    with _INCIDENTS_LOCK:
+        cases = _read_cases_unlocked(file_path=file_path)
+        existing = cases.get(incident_id) if isinstance(cases.get(incident_id), dict) else {}
+        raw_status = str(existing.get("status", "New")).strip()
+        preserved_status = raw_status if raw_status in VALID_STATUSES else "New"
+        preserved_notes = str(existing.get("notes", ""))[:MAX_NOTES_LENGTH]
+        progress_map = sanitize_playbook_progress(existing.get("playbook_progress"))
+
+        if normalized_steps:
+            progress_map[clean_pb] = normalized_steps
+        else:
+            progress_map.pop(clean_pb, None)
+
+        record = {
+            "status": preserved_status,
+            "notes": preserved_notes,
+            "playbook_progress": progress_map,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        cases[incident_id] = record
+        if not _write_cases_unlocked(cases, file_path=file_path):
+            return False, None, "Failed to persist playbook progress safely.", 500
+        return True, record, "Playbook progress updated.", 200
 
 
 def prune_incident_cases(
     valid_incident_ids: Iterable[str], file_path: Optional[Path] = None
 ) -> int:
-    """Removes saved cases whose events no longer exist and atomically persists if changed."""
+    """Removes saved cases whose events no longer exist and atomically persists under lock."""
     active_set = set(valid_incident_ids)
-    cases = load_incident_cases(file_path=file_path)
-    if not cases:
-        return 0
-    filtered = {k: v for k, v in cases.items() if k in active_set}
-    removed_count = len(cases) - len(filtered)
-    if removed_count > 0:
-        save_incident_cases(filtered, file_path=file_path)
-    return removed_count
+    with _INCIDENTS_LOCK:
+        cases = _read_cases_unlocked(file_path=file_path)
+        if not cases:
+            return 0
+        filtered = {k: v for k, v in cases.items() if k in active_set}
+        removed_count = len(cases) - len(filtered)
+        if removed_count > 0:
+            _write_cases_unlocked(filtered, file_path=file_path)
+        return removed_count

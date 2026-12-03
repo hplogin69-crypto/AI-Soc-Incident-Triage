@@ -190,6 +190,12 @@
                     Quarantine IP
                   </button>
                   <% } %>
+                  <a
+                    href="/playbooks?incident=<%= encodeURIComponent(inc.id) %>&playbook=<%= encodeURIComponent(inc.recommendedPlaybookId) %>"
+                    class="btn btn-secondary btn-sm btn-start-playbook"
+                  >
+                    Start playbook
+                  </a>
                   <a href="/triage" class="btn btn-secondary btn-sm">Open Triage &rarr;</a>
                 </div>
               </div>

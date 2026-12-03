@@ -2,11 +2,13 @@
 Unit tests for pure incident correlation and case management store (tests/test_incidents.py).
 """
 
+import concurrent.futures
 import json
 import re
 from pathlib import Path
 
 import incidents
+import playbooks_catalog
 
 
 def _ev(ts, ip="203.0.113.88", ev_type="SQL Injection (SQLi)", sev="High", mitre="T1190", ep="/courses"):
@@ -126,3 +128,94 @@ def test_atomic_case_persistence_validation_and_prune(tmp_path):
     removed = incidents.prune_incident_cases(["INC-20261203-aaaa"], file_path=case_file)
     assert removed == 1
     assert set(incidents.load_incident_cases(case_file).keys()) == {"INC-20261203-aaaa"}
+
+
+def test_playbook_progress_validation_stale_step_and_concurrency(tmp_path):
+    case_file = tmp_path / "incidents.json"
+    inc_id = "INC-20261203-aaaa"
+    valid_ids = {inc_id}
+
+    # Unknown incident -> 404
+    ok, _, _, code = incidents.update_incident_playbook(
+        "INC-99999999-ffff", "sqli", ["sqli-det-1"], valid_ids, file_path=case_file
+    )
+    assert ok is False and code == 404
+
+    # Unknown playbook or invalid step ID -> 400
+    ok, _, _, code = incidents.update_incident_playbook(
+        inc_id, "does-not-exist", [], valid_ids, file_path=case_file
+    )
+    assert ok is False and code == 400
+
+    ok, _, msg, code = incidents.update_incident_playbook(
+        inc_id, "sqli", ["sqli-det-1", "bogus-step-id"], valid_ids, file_path=case_file
+    )
+    assert ok is False and code == 400 and "bogus-step-id" in msg
+
+    # Idempotent full-list replacement per incident + playbook
+    ok, rec, _, code = incidents.update_incident_playbook(
+        inc_id, "sqli", ["sqli-con-1", "sqli-det-1", "sqli-det-1"], valid_ids, file_path=case_file
+    )
+    assert ok is True and code == 200
+    assert rec["playbook_progress"]["sqli"] == ["sqli-det-1", "sqli-con-1"]
+
+    ok, rec, _, code = incidents.update_incident_playbook(
+        inc_id, "sqli", ["sqli-det-2"], valid_ids, file_path=case_file
+    )
+    assert ok is True and code == 200
+    assert rec["playbook_progress"]["sqli"] == ["sqli-det-2"]
+
+    # Stale step IDs in logs/incidents.json are silently ignored when reading/correlating
+    raw_disk = json.loads(case_file.read_text(encoding="utf-8"))
+    raw_disk[inc_id]["playbook_progress"]["sqli"].append("retired-old-step-99")
+    raw_disk[inc_id]["playbook_progress"]["removed-playbook"] = ["x-1"]
+    case_file.write_text(json.dumps(raw_disk), encoding="utf-8")
+
+    sanitized = playbooks_catalog.sanitize_playbook_progress(
+        incidents.load_incident_cases(case_file)[inc_id]["playbook_progress"]
+    )
+    assert sanitized == {"sqli": ["sqli-det-2"]}
+
+    correlated = incidents.correlate_incidents(
+        [_ev("2026-12-03T10:00:00+00:00")],
+        saved_cases={inc_id: raw_disk[inc_id]},
+    )
+    # Match using explicit saved_cases keyed by generated id
+    gen_id = correlated[0]["id"]
+    correlated_with_stale = incidents.correlate_incidents(
+        [_ev("2026-12-03T10:00:00+00:00")],
+        saved_cases={gen_id: raw_disk[inc_id]},
+    )
+    assert correlated_with_stale[0]["playbook_progress"] == {"sqli": ["sqli-det-2"]}
+    assert correlated_with_stale[0]["recommended_playbook_id"] == "sqli"
+
+    # Rapid concurrent case status/notes PATCH + playbook PATCH must not lose either update
+    def write_case_notes(idx):
+        return incidents.update_incident_case(
+            inc_id, "Investigating", f"Concurrent note {idx}", valid_ids, file_path=case_file
+        )
+
+    def write_playbook_steps(step_subset):
+        return incidents.update_incident_playbook(
+            inc_id, "bruteforce", step_subset, valid_ids, file_path=case_file
+        )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        futs = []
+        for i in range(12):
+            futs.append(pool.submit(write_case_notes, i))
+            futs.append(pool.submit(write_playbook_steps, ["bf-det-1", "bf-con-1"]))
+        for fut in futs:
+            f_ok, _, _, f_code = fut.result()
+            assert f_ok is True and f_code == 200
+
+    final_saved = incidents.load_incident_cases(case_file)[inc_id]
+    assert final_saved["status"] == "Investigating"
+    assert final_saved["notes"].startswith("Concurrent note ")
+    assert final_saved["playbook_progress"]["bruteforce"] == ["bf-det-1", "bf-con-1"]
+    assert final_saved["playbook_progress"]["sqli"] == ["sqli-det-2"]
+
+    # Clearing cases removes playbook progress too
+    removed = incidents.prune_incident_cases([], file_path=case_file)
+    assert removed == 1
+    assert incidents.load_incident_cases(case_file) == {}

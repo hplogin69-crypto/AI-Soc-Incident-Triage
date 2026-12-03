@@ -198,6 +198,7 @@ Or run individual scenarios:
 4. **1-Page Executive PDF Report Export**: Clean single-page executive PDF download with color-coded severity badges and remediation checklist.
 5. **Session State Persistence**: Triage reports and generated PDF bytes remain preserved across dashboard reloads.
 6. **Telemetry Management**: Manual refresh, optional 5-second live auto-refresh toggle (auto-disabled during triage), and safe log clearing with confirmation.
+7. **SOC Playbooks Framework**: Phases follow the classic incident-handling lifecycle; see NIST SP 800-61 Rev. 3 (2025), which supersedes Rev. 2 and aligns incident response with CSF 2.0.
 
 ---
 

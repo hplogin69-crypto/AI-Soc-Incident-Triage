@@ -23,6 +23,8 @@ const {
   buildMonitorViewModel,
   buildTriageViewModel,
   buildIncidentsViewModel,
+  buildPlaybooksViewModel,
+  formatDisplayTimestamp,
   MODULES,
 } = require("./posture");
 
@@ -264,16 +266,23 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
     });
   });
 
+  app.get("/playbooks", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchPlaybooksSnapshot();
+    const playbooksVm = buildPlaybooksViewModel(snapshot, config.consoleTimezone, req.query);
+    const csrfToken = generateCsrfToken(req, res, { overwrite: true });
+
+    res.render("playbooks", {
+      csrfToken,
+      vm: playbooksVm,
+      navModules: MODULES,
+    });
+  });
+
   const placeholderDescriptions = {
-    "/playbooks": {
-      title: "SOC Playbooks",
-      subtitle: "Interactive MITRE ATT&CK standard operating procedures and shift handover checklists.",
-      plannedPhase: "Phase M6",
-    },
     "/osint": {
       title: "OSINT Threat Intel",
       subtitle: "Origin IP lookups and defensive threat intelligence enrichment.",
-      plannedPhase: "Phase M6",
+      plannedPhase: "Phase M7",
     },
   };
 
@@ -358,6 +367,145 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
       });
     }
   });
+
+  app.get("/console-api/playbooks-data", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchPlaybooksSnapshot();
+    const playbooksVm = buildPlaybooksViewModel(snapshot, config.consoleTimezone, req.query);
+    res.json(playbooksVm);
+  });
+
+  app.patch(
+    "/console-api/incidents/:id/playbook",
+    requireAuth,
+    doubleCsrfProtection,
+    async (req, res) => {
+      const incidentId = String((req.params && req.params.id) || "").trim();
+      const playbookId =
+        req.body && typeof req.body.playbookId === "string" ? req.body.playbookId.trim() : "";
+      const checkedSteps = req.body && req.body.checkedSteps;
+
+      if (!incidentId) {
+        return res.status(400).json({ ok: false, error: "Incident ID is required." });
+      }
+      if (!playbookId) {
+        return res.status(400).json({ ok: false, error: "Playbook ID is required." });
+      }
+      if (!Array.isArray(checkedSteps) || checkedSteps.some((s) => typeof s !== "string")) {
+        return res
+          .status(400)
+          .json({ ok: false, error: "checkedSteps must be an array of step IDs." });
+      }
+
+      try {
+        const result = await engineClient.updateIncidentPlaybook(incidentId, {
+          playbookId,
+          checkedSteps,
+        });
+        return res.json({
+          ok: true,
+          incident: result.incident,
+        });
+      } catch (err) {
+        const code =
+          err && (err.status === 400 || err.status === 404 || err.status === 422)
+            ? err.status
+            : 502;
+        return res.status(code).json({
+          ok: false,
+          error:
+            (err && err.detail) ||
+            "Unable to save playbook progress: Engine API rejected the request or is unreachable.",
+        });
+      }
+    }
+  );
+
+  app.post(
+    "/console-api/playbooks/handover",
+    requireAuth,
+    doubleCsrfProtection,
+    (req, res) => {
+      const body = req.body || {};
+      const notes = body.notes === undefined || body.notes === null ? "" : String(body.notes);
+      if (notes.length > 2000) {
+        return res.status(400).json({
+          ok: false,
+          error: "Shift notes exceed maximum length of 2000 characters.",
+        });
+      }
+
+      const sanitizeSingleLine = (val, fallback) =>
+        String(val || fallback || "")
+          .replace(/[\r\n]+/g, " ")
+          .trim()
+          .slice(0, 120);
+
+      const sessionUser =
+        (req.session && req.session.user && req.session.user.username) || "SOC Analyst";
+      const analystName = sanitizeSingleLine(body.analystName, sessionUser);
+      const shiftWindow = sanitizeSingleLine(body.shiftWindow, "Current SOC Shift");
+      const activeIncidentId = sanitizeSingleLine(body.activeIncidentId, "Practice Mode (None)");
+      const activePlaybookTitle = sanitizeSingleLine(body.activePlaybookTitle, "N/A");
+      const progressText = sanitizeSingleLine(body.progressText, "N/A");
+
+      const shiftChecklistDefs = [
+        ["chk_alerts", "Review active alerts in Live Threat Monitor (/live-monitor)"],
+        ["chk_incidents", "Triage correlated incidents and case statuses (/incidents)"],
+        ["chk_blocked", "Audit quarantined IPs and SOAR rules (/triage)"],
+        ["chk_health", "Verify portal health status (Port 5000)"],
+        ["chk_triage", "Confirm AI Incident Triage / PDF briefings completed (/triage)"],
+      ];
+
+      let checklistLines;
+      if (Array.isArray(body.checklist)) {
+        checklistLines = body.checklist
+          .slice(0, 12)
+          .map((item) => {
+            const lbl = sanitizeSingleLine(item && item.label, "Checklist item");
+            const mark = item && item.checked ? "[X] DONE" : "[ ] PENDING";
+            return `- ${lbl}: ${mark}`;
+          });
+      } else {
+        checklistLines = shiftChecklistDefs.map(([field, label]) => {
+          const checked = body[field] === "on" || body[field] === "true" || body[field] === true;
+          return `- ${label}: ${checked ? "[X] DONE" : "[ ] PENDING"}`;
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const nowDisplay = formatDisplayTimestamp(nowIso, config.consoleTimezone) || nowIso;
+
+      const lines = [
+        "=======================================================",
+        "JECRC SOC CONSOLE - DAILY SHIFT HANDOVER REPORT",
+        "=======================================================",
+        `Generated: ${nowDisplay} (${nowIso})`,
+        `Analyst: ${analystName}`,
+        `Shift Window: ${shiftWindow}`,
+        `Active Incident: ${activeIncidentId}`,
+        `Active Playbook: ${activePlaybookTitle} (${progressText})`,
+        "",
+        "SHIFT CHECKLIST:",
+        ...checklistLines,
+        "",
+        "ANALYST SHIFT NOTES:",
+        notes.trim() ? notes.trim() : "No special shift anomalies recorded.",
+        "",
+        "=======================================================",
+        "Phases follow the classic incident-handling lifecycle; see NIST SP 800-61 Rev. 3 (2025).",
+        "=======================================================",
+        "",
+      ];
+
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        'attachment; filename="jecrc_soc_shift_handover.txt"'
+      );
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      return res.status(200).send(lines.join("\n"));
+    }
+  );
 
   app.post("/console-api/triage", requireAuth, doubleCsrfProtection, async (req, res) => {
     try {

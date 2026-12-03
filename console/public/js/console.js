@@ -243,6 +243,9 @@
     if (typeof window.JecrcRefreshIncidents === "function") {
       return window.JecrcRefreshIncidents();
     }
+    if (typeof window.JecrcRefreshPlaybooks === "function") {
+      return window.JecrcRefreshPlaybooks();
+    }
     return refreshHomeData();
   }
 

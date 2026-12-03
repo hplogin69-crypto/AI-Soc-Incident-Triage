@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include("partials/head", { pageTitle: "SOC Playbooks — JECRC SOC Console", csrfToken }) %>
+</head>
+<body>
+  <div id="console-shell" class="console-shell">
+    <%- include("partials/sidebar", { vm, navModules, currentPath, currentUser, csrfToken }) %>
+
+    <main class="inner-main">
+      <div class="inner-topbar">
+        <div class="inner-topbar-left">
+          <button
+            type="button"
+            id="btn-toggle-sidebar"
+            class="btn-icon-toggle"
+            aria-label="Toggle navigation sidebar"
+            aria-expanded="true"
+            aria-controls="console-sidebar"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+          </button>
+          <span class="badge-pill">
+            <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
+            <span id="nav-portal-label">Portal: <%= vm.portalLabel %></span>
+          </span>
+        </div>
+
+        <div class="inner-topbar-right">
+          <div class="live-controls-bar">
+            <span class="kpi-meta mono ts-nowrap" id="pb-updated-at" title="<%= vm.updatedAtRaw %>">
+              Updated <%= vm.updatedAtTimeOnly %>
+            </span>
+            <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
+            <label class="toggle-label" for="toggle-auto-refresh" title="Toggle live polling every 5 seconds">
+              <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>Live</span>
+            </label>
+          </div>
+          <%- include("partials/user-menu") %>
+        </div>
+      </div>
+
+      <div id="engine-offline-banner" class="alert-banner alert-offline <%= vm.engineOnline ? 'hidden' : '' %>" role="status">
+        <span id="engine-offline-text"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></span>
+        <span class="mono">Run: venv\Scripts\activate then python -m uvicorn engine_api:app --host 127.0.0.1 --port 8000</span>
+      </div>
+
+      <div class="monitor-header">
+        <div>
+          <div class="section-kicker">RESPONSE PROCEDURES</div>
+          <h1 class="section-title">SOC Incident Playbooks</h1>
+          <div class="kpi-meta mono" id="pb-nist-note">
+            <%= vm.nistNote %>
+          </div>
+        </div>
+      </div>
+
+      <%
+        var activePb = vm.playbooks.find(function (p) { return p.id === vm.selectedPlaybookId; }) || vm.playbooks[0] || null;
+        var activeInc = vm.incidents.find(function (i) { return i.id === vm.selectedIncidentId; }) || null;
+        var initialChecked = [];
+        if (activeInc && activePb && activeInc.playbookProgress && Array.isArray(activeInc.playbookProgress[activePb.id])) {
+          initialChecked = activeInc.playbookProgress[activePb.id];
+        }
+        var totalSteps = 0;
+        if (activePb) {
+          activePb.phases.forEach(function (ph) { totalSteps += ph.steps.length; });
+        }
+        var checkedSet = {};
+        initialChecked.forEach(function (sid) { checkedSet[sid] = true; });
+        var doneCount = 0;
+        if (activePb) {
+          activePb.phases.forEach(function (ph) {
+            ph.steps.forEach(function (st) {
+              if (checkedSet[st.id]) doneCount += 1;
+            });
+          });
+        }
+        var pct = totalSteps > 0 ? Math.round((doneCount / totalSteps) * 100) : 0;
+      %>
+
+      <!-- Playbook Workspace -->
+      <section class="triage-panel-card" aria-labelledby="pb-workspace-heading">
+        <div class="triage-panel-head">
+          <div>
+            <h2 id="pb-workspace-heading" class="panel-heading">Incident Response Playbook Checklist</h2>
+            <p class="kpi-meta">Select an active incident case to save progress atomically, or use Practice Mode (in-memory only).</p>
+          </div>
+          <div class="triage-actions-row">
+            <span id="pb-save-indicator" class="badge-pill <%= activeInc ? '' : 'badge-demo' %>" role="status">
+              <%= activeInc ? 'Saved' : 'Practice mode (in-memory only)' %>
+            </span>
+            <button type="button" id="btn-reset-playbook" class="btn btn-secondary btn-sm">
+              Reset Playbook
+            </button>
+          </div>
+        </div>
+
+        <div class="filter-bar triage-scope-bar">
+          <div class="filter-field">
+            <label for="pb-incident-select">Active Incident Case</label>
+            <select id="pb-incident-select">
+              <option value="" <%= !vm.selectedIncidentId ? 'selected' : '' %>>Practice Mode (In-Memory Only)</option>
+              <% vm.incidents.forEach(function (inc) { %>
+              <option value="<%= inc.id %>" data-recommended="<%= inc.recommendedPlaybookId %>" <%= vm.selectedIncidentId === inc.id ? 'selected' : '' %>>
+                <%= inc.id %> &bull; <%= inc.ip %> (<%= inc.severity %> &mdash; <%= inc.stageChainDisplay %>)
+              </option>
+              <% }); %>
+            </select>
+          </div>
+
+          <div class="filter-field">
+            <label for="pb-playbook-select">Response Playbook</label>
+            <select id="pb-playbook-select">
+              <% vm.playbooks.forEach(function (pb) { %>
+              <option value="<%= pb.id %>" <%= activePb && activePb.id === pb.id ? 'selected' : '' %>>
+                <%= pb.title %>
+              </option>
+              <% }); %>
+            </select>
+          </div>
+        </div>
+
+        <% if (activePb) { %>
+        <div id="pb-meta-banner" class="pb-meta-banner">
+          <div class="pb-meta-left">
+            <span id="pb-sev-badge" class="sev-badge <%= activePb.badgeClass %>"><%= activePb.severity %></span>
+            <span id="pb-mitre-label" class="mono kpi-meta">MITRE: <%= activePb.mitreId %></span>
+            <span id="pb-summary-text" class="kpi-meta"><%= activePb.summary %></span>
+          </div>
+          <div class="pb-progress-wrap">
+            <div class="pb-progress-top">
+              <span id="pb-progress-text" class="mono kpi-meta">
+                <%= pct %>% (<%= doneCount %>/<%= totalSteps %> steps complete)
+              </span>
+            </div>
+            <div class="pb-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="<%= pct %>" id="pb-progressbar">
+              <div id="pb-progress-fill" class="pb-progress-fill" style="width: <%= pct %>%;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="pb-phases-container" class="pb-phases-stack">
+          <% activePb.phases.forEach(function (phase) { %>
+          <article class="pb-phase-card">
+            <h3 class="pb-phase-title"><%= phase.name %></h3>
+            <div class="pb-steps-list">
+              <% phase.steps.forEach(function (step) { %>
+              <label class="pb-step-row" for="step-<%= step.id %>">
+                <input
+                  type="checkbox"
+                  id="step-<%= step.id %>"
+                  class="pb-step-checkbox"
+                  value="<%= step.id %>"
+                  <%= checkedSet[step.id] ? 'checked' : '' %>
+                />
+                <span><%= step.label %></span>
+              </label>
+              <% }); %>
+            </div>
+          </article>
+          <% }); %>
+        </div>
+        <% } else { %>
+        <div id="pb-phases-container" class="pb-phases-stack">
+          <div class="empty-state">
+            <%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable). Start engine_api to load playbooks." %>
+          </div>
+        </div>
+        <% } %>
+      </section>
+
+      <!-- Daily Shift Checklist & Shift Handover Notes -->
+      <section class="triage-panel-card" aria-labelledby="shift-handover-heading">
+        <div class="triage-panel-head">
+          <div>
+            <h2 id="shift-handover-heading" class="panel-heading">Daily Shift Checklist &amp; Handover Export</h2>
+            <p class="kpi-meta">Complete end-of-shift checks and download a plain-text handover briefing (notes max 2000 characters).</p>
+          </div>
+        </div>
+
+        <form id="shift-handover-form" method="POST" action="/console-api/playbooks/handover">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>" />
+          <input type="hidden" id="handover-incident-id" name="activeIncidentId" value="<%= vm.selectedIncidentId || 'Practice Mode (None)' %>" />
+          <input type="hidden" id="handover-playbook-title" name="activePlaybookTitle" value="<%= activePb ? activePb.title : 'N/A' %>" />
+          <input type="hidden" id="handover-progress-text" name="progressText" value="<%= pct %>% (<%= doneCount %>/<%= totalSteps %>)" />
+
+          <div class="pb-shift-grid">
+            <div class="pb-shift-checklist">
+              <h3 class="pb-phase-title">Daily Shift Operations Checklist</h3>
+              <label class="pb-step-row" for="chk_alerts">
+                <input type="checkbox" id="chk_alerts" name="chk_alerts" />
+                <span>Review active alerts in Live Threat Monitor (<span class="mono">/live-monitor</span>)</span>
+              </label>
+              <label class="pb-step-row" for="chk_incidents">
+                <input type="checkbox" id="chk_incidents" name="chk_incidents" />
+                <span>Triage correlated incidents and case statuses (<span class="mono">/incidents</span>)</span>
+              </label>
+              <label class="pb-step-row" for="chk_blocked">
+                <input type="checkbox" id="chk_blocked" name="chk_blocked" />
+                <span>Audit quarantined IPs and SOAR rules (<span class="mono">/triage</span>)</span>
+              </label>
+              <label class="pb-step-row" for="chk_health">
+                <input type="checkbox" id="chk_health" name="chk_health" checked />
+                <span>Verify portal health status (Port 5000)</span>
+              </label>
+              <label class="pb-step-row" for="chk_triage">
+                <input type="checkbox" id="chk_triage" name="chk_triage" />
+                <span>Confirm AI Incident Triage / PDF briefings completed (<span class="mono">/triage</span>)</span>
+              </label>
+            </div>
+
+            <div class="pb-shift-notes-col">
+              <div class="filter-bar">
+                <div class="filter-field">
+                  <label for="shift-analyst-input">Analyst Name</label>
+                  <input type="text" id="shift-analyst-input" name="analystName" maxlength="120" value="<%= currentUser || 'SOC Analyst' %>" />
+                </div>
+                <div class="filter-field">
+                  <label for="shift-window-input">Shift Window</label>
+                  <input type="text" id="shift-window-input" name="shiftWindow" maxlength="120" placeholder="e.g. Day Shift (09:00 - 17:00 IST)" />
+                </div>
+              </div>
+
+              <div class="filter-field">
+                <label for="shift-notes-input">Shift Handover Notes (<span id="shift-notes-count" class="mono">0 / 2000</span>)</label>
+                <textarea
+                  id="shift-notes-input"
+                  name="notes"
+                  class="inc-notes-input"
+                  rows="4"
+                  maxlength="2000"
+                  placeholder="Summarize open incidents, blocked IPs, and pending follow-ups for incoming shift..."
+                ></textarea>
+              </div>
+
+              <div class="pb-export-row">
+                <button type="submit" id="btn-export-handover" class="btn btn-lime btn-sm">
+                  Download Shift Handover (.txt)
+                </button>
+              </div>
+            </div>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <%- include("partials/clear-modal") %>
+  <script src="/js/playbooks.js" defer></script>
+</body>
+</html>
