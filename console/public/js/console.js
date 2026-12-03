@@ -243,6 +243,24 @@
     return refreshHomeData();
   }
 
+  var LIVE_SESSION_KEY = "jecrc_soc_live_refresh";
+
+  function safeSessionGet(key) {
+    try {
+      return window.sessionStorage.getItem(key);
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function safeSessionSet(key, value) {
+    try {
+      window.sessionStorage.setItem(key, value);
+    } catch (_err) {
+      // Ignore storage errors in restricted environments
+    }
+  }
+
   function initRefreshAndAutoRefresh() {
     var refreshBtn = document.getElementById("btn-refresh");
     if (refreshBtn) {
@@ -251,17 +269,50 @@
       });
     }
 
+    var logoutForm = document.querySelector('#user-menu-dropdown form[action="/logout"]');
+    if (logoutForm) {
+      logoutForm.addEventListener("submit", function () {
+        try {
+          window.sessionStorage.removeItem(LIVE_SESSION_KEY);
+        } catch (_err) {
+          // Ignore storage errors
+        }
+      });
+    }
+
     var toggle = document.getElementById("toggle-auto-refresh");
     var timerId = null;
+
+    function startPolling() {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+      }
+      timerId = window.setInterval(triggerActiveRefresh, 5000);
+    }
+
+    function stopPolling() {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    }
+
     if (toggle) {
-      toggle.checked = false; // OFF by default
+      // OFF by default in a new session, but preserved across page switches once enabled
+      var savedLive = safeSessionGet(LIVE_SESSION_KEY) === "true";
+      toggle.checked = savedLive;
+      if (savedLive) {
+        startPolling();
+      }
+
       toggle.addEventListener("change", function () {
         if (toggle.checked) {
+          safeSessionSet(LIVE_SESSION_KEY, "true");
           triggerActiveRefresh();
-          timerId = window.setInterval(triggerActiveRefresh, 5000);
-        } else if (timerId !== null) {
-          window.clearInterval(timerId);
-          timerId = null;
+          startPolling();
+        } else {
+          safeSessionSet(LIVE_SESSION_KEY, "false");
+          stopPolling();
         }
       });
     }
