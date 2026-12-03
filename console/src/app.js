@@ -22,6 +22,7 @@ const {
   buildDashboardViewModel,
   buildMonitorViewModel,
   buildTriageViewModel,
+  buildIncidentsViewModel,
   MODULES,
 } = require("./posture");
 
@@ -251,12 +252,19 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
     });
   });
 
+  app.get("/incidents", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchIncidentsSnapshot();
+    const incidentsVm = buildIncidentsViewModel(snapshot, config.consoleTimezone);
+    const csrfToken = generateCsrfToken(req, res, { overwrite: true });
+
+    res.render("incidents", {
+      csrfToken,
+      vm: incidentsVm,
+      navModules: MODULES,
+    });
+  });
+
   const placeholderDescriptions = {
-    "/incidents": {
-      title: "Incidents & Active Response",
-      subtitle: "SOAR IP quarantine management and incident workflow.",
-      plannedPhase: "Phase M5",
-    },
     "/playbooks": {
       title: "SOC Playbooks",
       subtitle: "Interactive MITRE ATT&CK standard operating procedures and shift handover checklists.",
@@ -310,6 +318,45 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
       (req.session && req.session.lastTriage) || null
     );
     res.json(triageVm);
+  });
+
+  app.get("/console-api/incidents-data", requireAuth, async (req, res) => {
+    const snapshot = await engineClient.fetchIncidentsSnapshot();
+    const incidentsVm = buildIncidentsViewModel(snapshot, config.consoleTimezone);
+    res.json(incidentsVm);
+  });
+
+  app.patch("/console-api/incidents/:id", requireAuth, doubleCsrfProtection, async (req, res) => {
+    const incidentId = String((req.params && req.params.id) || "").trim();
+    const status = req.body && typeof req.body.status === "string" ? req.body.status.trim() : "";
+    const notes = req.body && req.body.notes !== undefined && req.body.notes !== null ? String(req.body.notes) : "";
+
+    if (!incidentId) {
+      return res.status(400).json({ ok: false, error: "Incident ID is required." });
+    }
+    if (!status) {
+      return res.status(400).json({ ok: false, error: "Incident status is required." });
+    }
+
+    try {
+      const result = await engineClient.updateIncident(incidentId, { status, notes });
+      const snapshot = await engineClient.fetchIncidentsSnapshot();
+      const incidentsVm = buildIncidentsViewModel(snapshot, config.consoleTimezone);
+      return res.json({
+        ok: true,
+        incident: result.incident,
+        incidentsVm,
+      });
+    } catch (err) {
+      const code =
+        err && (err.status === 400 || err.status === 404 || err.status === 422) ? err.status : 502;
+      return res.status(code).json({
+        ok: false,
+        error:
+          (err && err.detail) ||
+          "Unable to update incident case: Engine API is unreachable or rejected the update.",
+      });
+    }
   });
 
   app.post("/console-api/triage", requireAuth, doubleCsrfProtection, async (req, res) => {

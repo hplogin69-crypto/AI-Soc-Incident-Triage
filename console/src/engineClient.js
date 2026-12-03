@@ -216,6 +216,43 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     };
   }
 
+  async function fetchIncidentsSnapshot() {
+    const [incRes] = await Promise.allSettled([
+      requestJson("/api/incidents", { timeoutMs: Math.max(timeoutMs, 5000) }),
+    ]);
+    const [portalRes] = await Promise.allSettled([requestJson("/api/portal-status")]);
+
+    const anyReachable =
+      incRes.status === "fulfilled" || portalRes.status === "fulfilled";
+
+    if (!anyReachable) {
+      return {
+        engineOnline: false,
+        engineError: "Engine offline (127.0.0.1:8000 is unreachable).",
+        portalStatus: null,
+        incidentsPayload: null,
+      };
+    }
+
+    return {
+      engineOnline: true,
+      engineError: null,
+      portalStatus: portalRes.status === "fulfilled" ? portalRes.value : null,
+      incidentsPayload: incRes.status === "fulfilled" ? incRes.value : null,
+    };
+  }
+
+  async function updateIncident(incidentId, { status, notes }) {
+    return requestJson(`/api/incidents/${encodeURIComponent(String(incidentId || "").trim())}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        status: String(status || "").trim(),
+        notes: notes === undefined || notes === null ? "" : String(notes),
+      }),
+    });
+  }
+
   async function clearLogs() {
     return requestJson("/api/logs?confirm=true", { method: "DELETE" });
   }
@@ -224,8 +261,10 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     fetchHomeSnapshot,
     fetchMonitorSnapshot,
     fetchTriageSnapshot,
+    fetchIncidentsSnapshot,
     blockIp,
     unblockIp,
+    updateIncident,
     runTriage,
     generatePdfReport,
     clearLogs,
@@ -235,6 +274,7 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     getFlagged: (limit = 500) => requestJson(`/api/flagged?limit=${encodeURIComponent(limit)}`),
     getLogs: (limit = 100) => requestJson(`/api/logs?limit=${encodeURIComponent(limit)}`),
     getBlocklist: () => requestJson("/api/blocklist"),
+    getIncidents: () => requestJson("/api/incidents", { timeoutMs: Math.max(timeoutMs, 5000) }),
   };
 }
 

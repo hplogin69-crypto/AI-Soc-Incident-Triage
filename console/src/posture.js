@@ -47,9 +47,9 @@ const MODULES = [
     href: "/incidents",
     name: "Incidents & SOAR",
     tag: "SOAR",
-    exists: false,
-    status: "Coming soon",
-    description: "Active IP quarantine controls, incident grouping, and shift response tracking.",
+    exists: true,
+    status: "Ready",
+    description: "Correlated multi-stage incidents, case status workflow, and one-click quarantine.",
   },
   {
     id: "playbooks",
@@ -535,9 +535,110 @@ function buildTriageViewModel(snapshot, timeZone = DEFAULT_TIMEZONE, lastTriageS
   };
 }
 
+const VALID_INCIDENT_STATUSES = ["New", "Investigating", "Contained", "Closed"];
+
+function buildIncidentsViewModel(snapshot, timeZone = DEFAULT_TIMEZONE) {
+  const engineOnline = Boolean(snapshot && snapshot.engineOnline);
+  const portal = (snapshot && snapshot.portalStatus) || null;
+  const payload = (snapshot && snapshot.incidentsPayload) || null;
+  const rawIncidents =
+    engineOnline && payload && Array.isArray(payload.incidents) ? payload.incidents : [];
+
+  const portalOnline = Boolean(engineOnline && portal && portal.online);
+  const portalCheckedAt =
+    engineOnline && portal && portal.checked_at ? String(portal.checked_at) : "";
+  const updatedRaw = portalCheckedAt || new Date().toISOString();
+  const updatedTimeDisplay = formatTimeOnly(updatedRaw, timeZone);
+
+  const incidentsList = rawIncidents.map((inc) => {
+    const severity = String((inc && inc.severity) || "Info");
+    const stageChain = Array.isArray(inc && inc.stage_chain) ? inc.stage_chain.map(String) : [];
+    const mitreIds = Array.isArray(inc && inc.mitre_ids) ? inc.mitre_ids.map(String) : [];
+    const endpoints = Array.isArray(inc && inc.endpoints) ? inc.endpoints.map(String) : [];
+    const firstSeen = String((inc && inc.first_seen) || "");
+    const lastSeen = String((inc && inc.last_seen) || "");
+    const updatedAt = inc && inc.updated_at ? String(inc.updated_at) : "";
+    const blocked = Boolean(inc && inc.blocked);
+    const localTestTraffic = Boolean(inc && inc.local_test_traffic);
+
+    const events = Array.isArray(inc && inc.events)
+      ? inc.events.map((ev) => {
+          const evTs = String((ev && ev.timestamp) || "");
+          const evSev = String((ev && ev.severity) || "Info");
+          return {
+            timestamp: evTs,
+            timestampDisplay: formatDisplayTimestamp(evTs, timeZone) || "Unknown",
+            type: String((ev && ev.type) || "Unknown"),
+            severity: evSev,
+            badgeClass: severityBadgeClass(evSev),
+            mitreId: String((ev && ev.mitre_id) || "N/A"),
+            method: String((ev && ev.method) || "GET"),
+            endpoint: String((ev && ev.endpoint) || "/"),
+            status: Number((ev && ev.status) || 0),
+            details: String((ev && ev.details) || ""),
+          };
+        })
+      : [];
+
+    return {
+      id: String((inc && inc.id) || ""),
+      ip: String((inc && inc.ip) || "unknown"),
+      localTestTraffic,
+      trafficLabel: localTestTraffic ? "Local test traffic" : "External / Simulated IP",
+      severity,
+      badgeClass: severityBadgeClass(severity),
+      stageChain,
+      stageChainDisplay: stageChain.length ? stageChain.join(" \u2192 ") : "Observed",
+      mitreIds,
+      endpoints,
+      eventCount: Number((inc && inc.event_count) || events.length),
+      firstSeen,
+      firstSeenDisplay: formatDisplayTimestamp(firstSeen, timeZone) || "Unknown",
+      lastSeen,
+      lastSeenDisplay: formatDisplayTimestamp(lastSeen, timeZone) || "Unknown",
+      blocked,
+      containmentState: String(
+        (inc && inc.containment_state) ||
+          (blocked ? "Quarantined" : localTestTraffic ? "Local / Protected" : "Uncontained")
+      ),
+      status: VALID_INCIDENT_STATUSES.includes(String((inc && inc.status) || ""))
+        ? String(inc.status)
+        : "New",
+      notes: String((inc && inc.notes) || ""),
+      updatedAt,
+      updatedAtDisplay: updatedAt ? formatDisplayTimestamp(updatedAt, timeZone) : "",
+      events,
+    };
+  });
+
+  const criticalHighCount = incidentsList.filter(
+    (inc) => inc.severity === "Critical" || inc.severity === "High"
+  ).length;
+  const containedCount = incidentsList.filter(
+    (inc) => inc.blocked || inc.status === "Contained" || inc.status === "Closed"
+  ).length;
+
+  return {
+    engineOnline,
+    engineError: (snapshot && snapshot.engineError) || null,
+    consoleTimezone: timeZone,
+    timeZoneAbbr: getZoneAbbreviation(timeZone),
+    updatedAtRaw: updatedRaw,
+    updatedAtTimeOnly: updatedTimeDisplay,
+    portalOnline,
+    portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
+    validStatuses: VALID_INCIDENT_STATUSES,
+    totalIncidents: incidentsList.length,
+    criticalHighCount,
+    containedCount,
+    incidents: incidentsList,
+  };
+}
+
 module.exports = {
   MODULES,
   PIPELINE_STEPS,
+  VALID_INCIDENT_STATUSES,
   formatUtcTimestamp,
   formatDisplayTimestamp,
   deriveThreatLevel,
@@ -545,4 +646,5 @@ module.exports = {
   buildDashboardViewModel,
   buildMonitorViewModel,
   buildTriageViewModel,
+  buildIncidentsViewModel,
 };

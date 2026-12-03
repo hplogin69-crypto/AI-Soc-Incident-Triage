@@ -40,6 +40,70 @@ function makeMockEngineClient(overrides = {}) {
       ];
   const blockCalls = [];
   const unblockCalls = [];
+  const caseState = { ...(overrides.initialCases || {}) };
+  const baseIncidents = Array.isArray(overrides.incidents)
+    ? overrides.incidents
+    : [
+        {
+          id: "INC-20261202-a1b2",
+          ip: "203.0.113.88",
+          local_test_traffic: false,
+          traffic_label: "External / Simulated IP",
+          severity: "Critical",
+          stage_chain: ["Recon", "Injection/XSS"],
+          mitre_ids: ["T1595", "T1190"],
+          endpoints: ["/.env", "/courses"],
+          event_count: 2,
+          first_seen: "2026-12-02T10:00:00Z",
+          last_seen: "2026-12-02T10:05:00Z",
+          blocked: false,
+          containment_state: "Uncontained",
+          status: "New",
+          notes: "",
+          updated_at: null,
+          events: [
+            {
+              timestamp: "2026-12-02T10:00:00Z",
+              type: "Unauthorized Probing / Recon",
+              severity: "Medium",
+              mitre_id: "T1595",
+              method: "GET",
+              endpoint: "/.env",
+              status: 404,
+              details: "Probed sensitive resource '/.env'",
+            },
+            {
+              timestamp: "2026-12-02T10:05:00Z",
+              type: "SQL Injection (SQLi)",
+              severity: "High",
+              mitre_id: "T1190",
+              method: "GET",
+              endpoint: "/courses",
+              status: 200,
+              details: "Field 'query' matched SQLi: ' OR 1=1 --",
+            },
+          ],
+        },
+        {
+          id: "INC-20261202-c3d4",
+          ip: "127.0.0.1",
+          local_test_traffic: true,
+          traffic_label: "Local test traffic",
+          severity: "Medium",
+          stage_chain: ["Recon"],
+          mitre_ids: ["T1595"],
+          endpoints: ["/.env"],
+          event_count: 1,
+          first_seen: "2026-12-02T10:06:00Z",
+          last_seen: "2026-12-02T10:06:00Z",
+          blocked: false,
+          containment_state: "Local / Protected",
+          status: "New",
+          notes: "",
+          updated_at: null,
+          events: [],
+        },
+      ];
 
   const client = {
     blockCalls,
@@ -204,6 +268,68 @@ function makeMockEngineClient(overrides = {}) {
     async clearLogs() {
       return { status: "cleared", message: "Logs cleared." };
     },
+    async fetchIncidentsSnapshot() {
+      const merged = baseIncidents.map((inc) => {
+        const saved = caseState[inc.id] || {};
+        const isBlocked = blockedState.some((b) => b.ip === inc.ip);
+        return {
+          ...inc,
+          blocked: isBlocked,
+          containment_state: isBlocked
+            ? "Quarantined"
+            : inc.local_test_traffic
+              ? "Local / Protected"
+              : "Uncontained",
+          status: saved.status || inc.status,
+          notes: saved.notes !== undefined ? saved.notes : inc.notes,
+          updated_at: saved.updated_at || inc.updated_at,
+        };
+      });
+      return {
+        engineOnline: true,
+        engineError: null,
+        portalStatus: {
+          online: true,
+          status_code: 200,
+          url: "http://127.0.0.1:5000/",
+          checked_at: "2026-12-02T10:00:00Z",
+        },
+        incidentsPayload: {
+          count: merged.length,
+          total_events: merged.reduce((sum, i) => sum + i.event_count, 0),
+          incidents: merged,
+        },
+      };
+    },
+    async updateIncident(id, { status, notes }) {
+      const target = baseIncidents.find((i) => i.id === id);
+      if (!target) {
+        const err = new Error("Not found");
+        err.status = 404;
+        err.detail = `Incident '${id}' not found.`;
+        throw err;
+      }
+      if (!["New", "Investigating", "Contained", "Closed"].includes(status)) {
+        const err = new Error("Invalid status");
+        err.status = 400;
+        err.detail = `Invalid status '${status}'.`;
+        throw err;
+      }
+      if (String(notes || "").length > 1000) {
+        const err = new Error("Notes too long");
+        err.status = 400;
+        err.detail = "Analyst notes exceed maximum length of 1000 characters.";
+        throw err;
+      }
+      caseState[id] = {
+        status,
+        notes: String(notes || ""),
+        updated_at: "2026-12-02T10:20:00Z",
+      };
+      const snap = await client.fetchIncidentsSnapshot();
+      const updated = snap.incidentsPayload.incidents.find((i) => i.id === id);
+      return { status: "updated", incident: updated };
+    },
   };
 
   return client;
@@ -364,10 +490,10 @@ describe("JECRC SOC Console Phase M2", () => {
     const homeRes = await agent.get("/").expect(200);
     assert.equal(homeRes.text.includes('title="2026-12-02T10:00:05Z"'), true);
     assert.equal(homeRes.text.includes("02 Dec, 15:30:05 IST"), true);
-    // Built Live Threat Monitor & AI Incident Triage modules have links; unbuilt modules stay "Coming soon" without links
+    // Built Live Threat Monitor, AI Incident Triage, & Incidents modules have links; unbuilt modules stay "Coming soon" without links
     assert.equal(homeRes.text.includes('href="/live-monitor"'), true);
     assert.equal(homeRes.text.includes('href="/triage" class="module-card"'), true);
-    assert.equal(homeRes.text.includes('href="/incidents" class="module-card"'), false);
+    assert.equal(homeRes.text.includes('href="/incidents" class="module-card"'), true);
     assert.equal(homeRes.text.includes('href="/playbooks" class="module-card"'), false);
   });
 
@@ -746,5 +872,120 @@ describe("JECRC SOC Console Phase M2", () => {
       .send({ confirm: true })
       .expect(200);
     assert.equal(clearOk.body.ok, true);
+  });
+
+  it("renders single-view /incidents (max 3 KPIs, no tabs/duplicate block form), enforces auth/CSRF on case updates, and escapes notes/XSS", async () => {
+    const xssClient = makeMockEngineClient({
+      incidents: [
+        {
+          id: "INC-20261202-9f8e",
+          ip: "203.0.113.88",
+          local_test_traffic: false,
+          traffic_label: "External / Simulated IP",
+          severity: "Critical",
+          stage_chain: ["Recon", "Injection/XSS"],
+          mitre_ids: ["T1595", "T1190"],
+          endpoints: ["/courses"],
+          event_count: 1,
+          first_seen: "2026-12-02T10:00:00Z",
+          last_seen: "2026-12-02T10:05:00Z",
+          blocked: false,
+          containment_state: "Uncontained",
+          status: "Investigating",
+          notes: "<script>alert('note-xss')</script>",
+          updated_at: "2026-12-02T10:15:00Z",
+          events: [
+            {
+              timestamp: "2026-12-02T10:05:00Z",
+              type: "Cross-Site Scripting (XSS)",
+              severity: "High",
+              mitre_id: "T1190",
+              method: "POST",
+              endpoint: "/apply",
+              status: 200,
+              details: '<img src=x onerror="alert(9)">',
+            },
+          ],
+        },
+        {
+          id: "INC-20261202-c3d4",
+          ip: "127.0.0.1",
+          local_test_traffic: true,
+          traffic_label: "Local test traffic",
+          severity: "Medium",
+          stage_chain: ["Recon"],
+          mitre_ids: ["T1595"],
+          endpoints: ["/.env"],
+          event_count: 1,
+          first_seen: "2026-12-02T10:06:00Z",
+          last_seen: "2026-12-02T10:06:00Z",
+          blocked: false,
+          containment_state: "Local / Protected",
+          status: "New",
+          notes: "",
+          updated_at: null,
+          events: [],
+        },
+      ],
+    });
+    const app = createApp({ config: TEST_CONFIG, engineClient: xssClient });
+
+    // Unauthenticated requests blocked
+    await request(app).get("/incidents").expect(302).expect("Location", "/login");
+    await request(app).get("/console-api/incidents-data").expect(401);
+    await request(app).patch("/console-api/incidents/INC-20261202-9f8e").send({ status: "Closed" }).expect(401);
+
+    const agent = await loginAgent(app);
+    const page = await agent.get("/incidents").expect(200);
+    const csrf = extractCsrfToken(page.text);
+
+    // At most 3 KPI cards, no self-lockout KPI, no extra tabs, no duplicate blocklist form
+    const kpiCards = page.text.match(/class="kpi-card\b/g) || [];
+    assert.equal(kpiCards.length <= 3, true);
+    assert.equal(page.text.includes("Self-Lockout"), false);
+    assert.equal(page.text.includes('role="tablist"'), false);
+    assert.equal(page.text.includes('id="soar-block-form"'), false);
+
+    // Expected elements: IST timestamps, Local test traffic tag, Quarantine IP, Triage link, <details> timeline
+    assert.equal(page.text.includes("INC-20261202-9f8e"), true);
+    assert.equal(page.text.includes("Local test traffic"), true);
+    assert.equal(page.text.includes("Quarantine IP"), true);
+    assert.equal(page.text.includes('href="/triage"'), true);
+    assert.equal(page.text.includes("inc-timeline-details"), true);
+    assert.equal(page.text.includes("15:35:00 IST"), true);
+
+    // XSS payloads in saved notes and timeline details rendered strictly escaped
+    assert.equal(page.text.includes("<script>alert('note-xss')</script>"), false);
+    assert.equal(page.text.includes('<img src=x onerror="alert(9)">'), false);
+    assert.equal(page.text.includes("&lt;script&gt;alert(&#39;note-xss&#39;)&lt;/script&gt;"), true);
+    assert.equal(page.text.includes("&lt;img src=x onerror=&#34;alert(9)&#34;&gt;"), true);
+
+    // CSRF rejects forged PATCH
+    await agent
+      .patch("/console-api/incidents/INC-20261202-9f8e")
+      .send({ status: "Contained", notes: "forged" })
+      .expect(403);
+
+    // Valid CSRF PATCH updates case and rejects invalid status / >1000-char notes
+    await agent
+      .patch("/console-api/incidents/INC-20261202-9f8e")
+      .set("X-CSRF-Token", csrf)
+      .send({ status: "BadState", notes: "ok" })
+      .expect(400);
+
+    await agent
+      .patch("/console-api/incidents/INC-20261202-9f8e")
+      .set("X-CSRF-Token", csrf)
+      .send({ status: "Investigating", notes: "z".repeat(1001) })
+      .expect(400);
+
+    const saved = await agent
+      .patch("/console-api/incidents/INC-20261202-9f8e")
+      .set("X-CSRF-Token", csrf)
+      .send({ status: "Contained", notes: "Blocked & verified" })
+      .expect(200);
+    assert.equal(saved.body.ok, true);
+    assert.equal(saved.body.incident.status, "Contained");
+    assert.equal(saved.body.incident.notes, "Blocked & verified");
   });
 });

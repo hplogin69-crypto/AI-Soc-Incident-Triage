@@ -240,6 +240,9 @@
     if (typeof window.JecrcRefreshTriage === "function") {
       return window.JecrcRefreshTriage();
     }
+    if (typeof window.JecrcRefreshIncidents === "function") {
+      return window.JecrcRefreshIncidents();
+    }
     return refreshHomeData();
   }
 

@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <%- include("partials/head", { pageTitle: "Incidents & Case Management — JECRC SOC Console", csrfToken }) %>
+</head>
+<body>
+  <div id="console-shell" class="console-shell">
+    <%- include("partials/sidebar", { vm, navModules, currentPath, currentUser, csrfToken }) %>
+
+    <main class="inner-main">
+      <div class="inner-topbar">
+        <div class="inner-topbar-left">
+          <button
+            type="button"
+            id="btn-toggle-sidebar"
+            class="btn-icon-toggle"
+            aria-label="Toggle navigation sidebar"
+            aria-expanded="true"
+            aria-controls="console-sidebar"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+          </button>
+          <span class="badge-pill">
+            <span class="portal-dot status-dot <%= vm.portalOnline ? 'online' : 'offline' %>"></span>
+            <span id="nav-portal-label">Portal: <%= vm.portalLabel %></span>
+          </span>
+        </div>
+
+        <div class="inner-topbar-right">
+          <div class="live-controls-bar">
+            <span class="kpi-meta mono ts-nowrap" id="inc-updated-at" title="<%= vm.updatedAtRaw %>">
+              Updated <%= vm.updatedAtTimeOnly %>
+            </span>
+            <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
+            <label class="toggle-label" for="toggle-auto-refresh" title="Toggle live polling every 5 seconds">
+              <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>Live</span>
+            </label>
+          </div>
+          <%- include("partials/user-menu") %>
+        </div>
+      </div>
+
+      <div id="engine-offline-banner" class="alert-banner alert-offline <%= vm.engineOnline ? 'hidden' : '' %>" role="status">
+        <span id="engine-offline-text"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></span>
+        <span class="mono">Run: venv\Scripts\activate then python -m uvicorn engine_api:app --host 127.0.0.1 --port 8000</span>
+      </div>
+
+      <div class="monitor-header">
+        <div>
+          <div class="section-kicker">INCIDENT WORKFLOW</div>
+          <h1 class="section-title">Incidents &amp; Case Management</h1>
+          <div class="kpi-meta mono">
+            Full-log 10-minute attacker correlation &bull; Case tracking &amp; SOAR containment
+          </div>
+        </div>
+      </div>
+
+      <!-- Max 3 KPI Cards -->
+      <section class="monitor-kpi-row inc-kpi-row" aria-label="Incident Summary">
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Correlated Incidents</div>
+          <div id="inc-total-count" class="kpi-value mono"><%= vm.totalIncidents %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Critical / High</div>
+          <div id="inc-crit-high-count" class="kpi-value mono"><%= vm.criticalHighCount %></div>
+        </article>
+        <article class="kpi-card kpi-card-compact">
+          <div class="kpi-label">Contained / Closed</div>
+          <div id="inc-contained-count" class="kpi-value mono"><%= vm.containedCount %></div>
+        </article>
+      </section>
+
+      <div id="inc-action-feedback" class="alert-banner hidden" role="status"></div>
+
+      <!-- Single Incidents List -->
+      <section class="triage-panel-card" aria-labelledby="incidents-list-heading">
+        <div class="triage-panel-head">
+          <div>
+            <h2 id="incidents-list-heading" class="panel-heading">Correlated Security Incidents</h2>
+            <p class="kpi-meta">Grouped per attacker IP (&gt;10 min gap starts a new case). Stable IDs persist across log appends.</p>
+          </div>
+          <div class="inc-filter-controls">
+            <div class="filter-field">
+              <label for="inc-filter-status">Case Status</label>
+              <select id="inc-filter-status">
+                <option value="">All Statuses</option>
+                <% vm.validStatuses.forEach(function (st) { %>
+                <option value="<%= st %>"><%= st %></option>
+                <% }); %>
+              </select>
+            </div>
+            <div class="filter-field">
+              <label for="inc-filter-severity">Severity</label>
+              <select id="inc-filter-severity">
+                <option value="">All Severities</option>
+                <option value="Critical">Critical</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Info">Info</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="incidents-list-container" class="incidents-list">
+          <% if (!vm.engineOnline) { %>
+            <div class="empty-state"><%= vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable)." %></div>
+          <% } else if (vm.incidents.length === 0) { %>
+            <div class="empty-state">No correlated incidents in telemetry yet. Run the attack simulator to generate detections.</div>
+          <% } else { %>
+            <% vm.incidents.forEach(function (inc) { %>
+            <article class="incident-card" data-incident-id="<%= inc.id %>">
+              <div class="incident-card-head">
+                <div class="incident-head-left">
+                  <span class="sev-badge <%= inc.badgeClass %>"><%= inc.severity %></span>
+                  <span class="mono incident-id"><%= inc.id %></span>
+                  <span class="mono incident-ip"><%= inc.ip %></span>
+                  <% if (inc.localTestTraffic) { %>
+                  <span class="badge-pill badge-local-test">Local test traffic</span>
+                  <% } %>
+                </div>
+                <div class="incident-head-right">
+                  <span class="sev-badge <%= inc.blocked ? 'sev-info' : (inc.localTestTraffic ? 'sev-offline' : 'sev-medium') %>">
+                    <%= inc.containmentState %>
+                  </span>
+                  <span class="kpi-meta mono"><%= inc.eventCount %> event(s)</span>
+                </div>
+              </div>
+
+              <div class="incident-meta-row">
+                <div>
+                  <span class="kpi-meta">Stage chain:</span>
+                  <strong class="incident-chain"><%= inc.stageChainDisplay %></strong>
+                </div>
+                <div class="kpi-meta mono ts-nowrap" title="<%= inc.firstSeen %>">
+                  First: <%= inc.firstSeenDisplay %>
+                </div>
+                <div class="kpi-meta mono ts-nowrap" title="<%= inc.lastSeen %>">
+                  Last: <%= inc.lastSeenDisplay %>
+                </div>
+                <% if (inc.mitreIds.length > 0) { %>
+                <div class="kpi-meta mono">MITRE: <%= inc.mitreIds.join(", ") %></div>
+                <% } %>
+              </div>
+
+              <div class="incident-case-grid">
+                <div class="filter-field inc-status-field">
+                  <label for="status-<%= inc.id %>">Case Status</label>
+                  <select id="status-<%= inc.id %>" class="inc-status-select" data-incident-id="<%= inc.id %>">
+                    <% vm.validStatuses.forEach(function (st) { %>
+                    <option value="<%= st %>" <%= inc.status === st ? 'selected' : '' %>><%= st %></option>
+                    <% }); %>
+                  </select>
+                </div>
+
+                <div class="filter-field inc-notes-field">
+                  <label for="notes-<%= inc.id %>">Analyst Notes (max 1000 chars)</label>
+                  <textarea
+                    id="notes-<%= inc.id %>"
+                    class="inc-notes-input"
+                    data-incident-id="<%= inc.id %>"
+                    maxlength="1000"
+                    rows="2"
+                    placeholder="Record investigation context or containment notes..."
+                  ><%= inc.notes %></textarea>
+                </div>
+
+                <div class="inc-card-actions">
+                  <button
+                    type="button"
+                    class="btn btn-lime btn-sm btn-save-case"
+                    data-incident-id="<%= inc.id %>"
+                  >
+                    Save Case
+                  </button>
+                  <% if (!inc.blocked && !inc.localTestTraffic) { %>
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-sm btn-quarantine-ip"
+                    data-ip="<%= inc.ip %>"
+                    data-incident-id="<%= inc.id %>"
+                    data-reason="<%= 'Incident ' + inc.id + ' (' + inc.stageChainDisplay + ')' %>"
+                  >
+                    Quarantine IP
+                  </button>
+                  <% } %>
+                  <a href="/triage" class="btn btn-secondary btn-sm">Open Triage &rarr;</a>
+                </div>
+              </div>
+
+              <div class="inc-case-feedback kpi-meta mono" data-feedback-for="<%= inc.id %>">
+                <% if (inc.updatedAtDisplay) { %>
+                  Last saved: <%= inc.updatedAtDisplay %>
+                <% } %>
+              </div>
+
+              <details class="report-details inc-timeline-details" data-incident-id="<%= inc.id %>">
+                <summary class="report-details-summary">
+                  <span class="report-details-title">Event Timeline (<%= inc.events.length %> events)</span>
+                  <span class="report-details-hint"><%= inc.endpoints.join(", ") %></span>
+                </summary>
+                <div class="report-details-body">
+                  <div class="table-scroll report-table-wrap">
+                    <table class="soc-table report-table">
+                      <thead>
+                        <tr>
+                          <th>Time</th>
+                          <th>Type</th>
+                          <th>MITRE</th>
+                          <th>Endpoint</th>
+                          <th>Status</th>
+                          <th>Details</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <% inc.events.forEach(function (ev) { %>
+                        <tr>
+                          <td class="mono ts-nowrap" title="<%= ev.timestamp %>"><%= ev.timestampDisplay %></td>
+                          <td><span class="sev-badge <%= ev.badgeClass %>"><%= ev.type %></span></td>
+                          <td class="mono"><%= ev.mitreId %></td>
+                          <td class="mono"><%= ev.method %> <%= ev.endpoint %></td>
+                          <td class="mono"><%= ev.status %></td>
+                          <td class="evidence-cell"><%= ev.details %></td>
+                        </tr>
+                        <% }); %>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </details>
+            </article>
+            <% }); %>
+          <% } %>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Confirmation Modal reusing POST /console-api/blocklist -->
+  <div id="inc-quarantine-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="inc-modal-title">
+    <div class="modal-box">
+      <h3 id="inc-modal-title">Confirm IP Quarantine</h3>
+      <p id="inc-modal-desc"></p>
+      <div id="inc-modal-meta" class="kpi-meta mono"></div>
+      <p id="inc-modal-error" class="form-error"></p>
+      <div class="modal-actions">
+        <button type="button" id="btn-inc-cancel" class="btn btn-secondary btn-sm">Cancel</button>
+        <button type="button" id="btn-inc-confirm" class="btn btn-danger btn-sm">Yes, Quarantine IP</button>
+      </div>
+    </div>
+  </div>
+
+  <%- include("partials/clear-modal") %>
+  <script src="/js/incidents.js" defer></script>
+</body>
+</html>

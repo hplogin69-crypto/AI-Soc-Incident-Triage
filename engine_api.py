@@ -18,7 +18,7 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 import uvicorn
@@ -39,6 +39,7 @@ from pydantic import BaseModel, Field
 
 from ai_triage import run_ai_triage
 import blocklist
+import incidents
 from log_analyzer import analyze_logs, read_logs_from_file
 from report_generator import generate_pdf_report
 
@@ -46,6 +47,7 @@ load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
 LOG_FILE = BASE_DIR / "logs" / "live_server.log"
+INCIDENTS_FILE = BASE_DIR / "logs" / "incidents.json"
 TARGET_PORTAL_URL = "http://127.0.0.1:5000/"
 TARGET_PORTAL_HEALTH_URL = "http://127.0.0.1:5000/healthz"
 PLACEHOLDER_API_PREFIX = "replace-with-"
@@ -214,6 +216,32 @@ class ReportPDFRequest(BaseModel):
 class ClearLogsResponse(BaseModel):
     status: str = Field(..., examples=["cleared"])
     message: str
+
+
+class IncidentsResponse(BaseModel):
+    count: int = Field(..., ge=0)
+    total_events: int = Field(..., ge=0)
+    incidents: List[Dict[str, Any]]
+
+
+class UpdateIncidentRequest(BaseModel):
+    status: str = Field(
+        ...,
+        min_length=1,
+        max_length=32,
+        description="Incident workflow status: New, Investigating, Contained, or Closed.",
+        examples=["Investigating"],
+    )
+    notes: str = Field(
+        default="",
+        description="Analyst investigation notes (maximum 1000 characters).",
+        examples=["Confirmed SQLi probe against /courses; monitoring follow-up traffic."],
+    )
+
+
+class UpdateIncidentResponse(BaseModel):
+    status: str = Field(..., examples=["updated"])
+    incident: Dict[str, Any]
 
 
 # ==============================================================================
@@ -548,11 +576,76 @@ def post_report_pdf(
     )
 
 
+def _correlate_current_incidents() -> Tuple[List[Dict[str, Any]], int]:
+    """Correlates incidents over the full telemetry log and merges saved case state."""
+    parsed_records = read_logs_from_file(LOG_FILE)
+    flagged_events = analyze_logs(parsed_records)
+    blocked_records = blocklist.load_blocked()
+    saved_cases = incidents.load_incident_cases(file_path=INCIDENTS_FILE)
+    correlated = incidents.correlate_incidents(
+        flagged_events,
+        blocked_records=blocked_records,
+        saved_cases=saved_cases,
+    )
+    return correlated, len(flagged_events)
+
+
+@app.get(
+    "/api/incidents",
+    response_model=IncidentsResponse,
+    summary="Correlate Incidents Over Full Telemetry Log",
+    description=(
+        "Groups all flagged telemetry events by attacker IP (>10 min window split) with deterministic "
+        "incident IDs, stage chains, severity escalation, local test traffic tagging, and case state."
+    ),
+    dependencies=[Depends(verify_api_key)],
+)
+def get_incidents() -> IncidentsResponse:
+    correlated, total_events = _correlate_current_incidents()
+    return IncidentsResponse(
+        count=len(correlated),
+        total_events=total_events,
+        incidents=correlated,
+    )
+
+
+@app.patch(
+    "/api/incidents/{incident_id}",
+    response_model=UpdateIncidentResponse,
+    summary="Update Incident Case Status and Analyst Notes",
+    description="Validates status (New, Investigating, Contained, Closed) and notes (<= 1000 chars) and persists atomically to logs/incidents.json.",
+    dependencies=[Depends(verify_api_key)],
+)
+def patch_incident(
+    payload: UpdateIncidentRequest,
+    incident_id: str = ApiPath(..., min_length=1, max_length=64, examples=["INC-20261203-1a2b"]),
+) -> UpdateIncidentResponse:
+    current, _ = _correlate_current_incidents()
+    ok, _record, msg, code = incidents.update_incident_case(
+        incident_id=incident_id,
+        status_value=payload.status,
+        notes_value=payload.notes,
+        valid_incident_ids=[inc["id"] for inc in current],
+        file_path=INCIDENTS_FILE,
+    )
+    if not ok:
+        raise HTTPException(status_code=code, detail=msg)
+
+    refreshed, _ = _correlate_current_incidents()
+    updated = next((inc for inc in refreshed if inc["id"] == incident_id), None)
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Incident '{incident_id}' no longer exists.",
+        )
+    return UpdateIncidentResponse(status="updated", incident=updated)
+
+
 @app.delete(
     "/api/logs",
     response_model=ClearLogsResponse,
     summary="Clear Telemetry Log File",
-    description="Clears logs/live_server.log atomically only when confirm=true is explicitly passed.",
+    description="Clears logs/live_server.log atomically only when confirm=true is explicitly passed, and removes stale saved incident cases.",
     dependencies=[Depends(verify_api_key)],
 )
 def delete_logs(
@@ -567,6 +660,11 @@ def delete_logs(
             detail="Refused: set confirm=true query parameter to clear telemetry logs.",
         )
     _atomic_clear_log_file(LOG_FILE)
+    remaining, _ = _correlate_current_incidents()
+    incidents.prune_incident_cases(
+        valid_incident_ids=[inc["id"] for inc in remaining],
+        file_path=INCIDENTS_FILE,
+    )
     return ClearLogsResponse(
         status="cleared",
         message="Telemetry log file cleared atomically.",

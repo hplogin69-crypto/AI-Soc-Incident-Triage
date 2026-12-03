@@ -19,11 +19,13 @@ def isolated_engine(tmp_path, monkeypatch):
     """Configures engine_api + blocklist to use isolated temporary files and a test API key."""
     log_file = tmp_path / "live_server.log"
     block_file = tmp_path / "blocked_ips.json"
+    incidents_file = tmp_path / "incidents.json"
 
     monkeypatch.setenv("ENGINE_API_KEY", TEST_API_KEY)
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setattr(engine_api, "LOG_FILE", log_file)
     monkeypatch.setattr(blocklist, "BLOCKED_IPS_FILE", block_file)
+    monkeypatch.setattr(engine_api, "INCIDENTS_FILE", incidents_file)
 
     sample_lines = [
         json.dumps({
@@ -314,3 +316,96 @@ def test_clear_logs_requires_confirm_true(isolated_engine):
     assert confirmed.status_code == 200
     assert confirmed.json()["status"] == "cleared"
     assert log_file.read_text(encoding="utf-8") == ""
+
+
+def test_incidents_full_log_case_management_and_reset_pruning(isolated_engine):
+    client, log_file, _ = isolated_engine
+
+    # Append 550 SQLi log entries (> 500 cap) from 198.51.100.80 plus 127.0.0.1 test entry
+    lines = []
+    for i in range(550):
+        minute = (i // 60) % 10
+        sec = i % 60
+        lines.append(
+            json.dumps(
+                {
+                    "timestamp": f"2026-12-03T11:{minute:02d}:{sec:02d}+00:00",
+                    "ip": "198.51.100.80",
+                    "method": "GET",
+                    "endpoint": "/courses",
+                    "status": 200,
+                    "inputs": {"query": "' OR 1=1 --"},
+                    "blocked": False,
+                }
+            )
+        )
+    lines.append(
+        json.dumps(
+            {
+                "timestamp": "2026-12-03T11:01:00+00:00",
+                "ip": "127.0.0.1",
+                "method": "GET",
+                "endpoint": "/.env",
+                "status": 404,
+                "inputs": {},
+                "blocked": False,
+            }
+        )
+    )
+    with open(log_file, "a", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+    # GET /api/incidents correlates over FULL log without 500-event cap
+    inc_resp = client.get("/api/incidents", headers=auth_headers())
+    assert inc_resp.status_code == 200
+    body = inc_resp.json()
+    assert body["total_events"] >= 554
+    large_inc = [inc for inc in body["incidents"] if inc["ip"] == "198.51.100.80"][0]
+    assert large_inc["event_count"] == 550
+
+    local_inc = [inc for inc in body["incidents"] if inc["ip"] == "127.0.0.1"][0]
+    assert local_inc["local_test_traffic"] is True
+    assert local_inc["traffic_label"] == "Local test traffic"
+
+    # PATCH validation: invalid status and >1000-char notes rejected
+    bad_status = client.patch(
+        f"/api/incidents/{large_inc['id']}",
+        headers=auth_headers(),
+        json={"status": "InvalidState", "notes": "hello"},
+    )
+    assert bad_status.status_code == 400
+
+    bad_notes = client.patch(
+        f"/api/incidents/{large_inc['id']}",
+        headers=auth_headers(),
+        json={"status": "Investigating", "notes": "n" * 1001},
+    )
+    assert bad_notes.status_code == 400
+
+    not_found = client.patch(
+        "/api/incidents/INC-99999999-ffff",
+        headers=auth_headers(),
+        json={"status": "Investigating", "notes": "test"},
+    )
+    assert not_found.status_code == 404
+
+    # Valid PATCH persists in logs/incidents.json and appears on subsequent GET /api/incidents
+    saved = client.patch(
+        f"/api/incidents/{large_inc['id']}",
+        headers=auth_headers(),
+        json={"status": "Investigating", "notes": "Escalated 550 SQLi events"},
+    )
+    assert saved.status_code == 200
+    assert saved.json()["incident"]["status"] == "Investigating"
+    assert saved.json()["incident"]["notes"] == "Escalated 550 SQLi events"
+
+    inc_after = client.get("/api/incidents", headers=auth_headers()).json()
+    reloaded = [inc for inc in inc_after["incidents"] if inc["id"] == large_inc["id"]][0]
+    assert reloaded["status"] == "Investigating"
+    assert reloaded["notes"] == "Escalated 550 SQLi events"
+
+    # Log reset removes saved cases whose events no longer exist
+    assert engine_api.INCIDENTS_FILE.exists()
+    cleared = client.delete("/api/logs?confirm=true", headers=auth_headers())
+    assert cleared.status_code == 200
+    assert json.loads(engine_api.INCIDENTS_FILE.read_text(encoding="utf-8")) == {}
