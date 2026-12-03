@@ -267,7 +267,27 @@ def test_triage_fallback_and_pdf_generation(isolated_engine):
     triage_data = triage_resp.json()
     assert triage_data["is_ai"] is False
     assert triage_data["event_count"] == 3
+    assert "### Executive Summary" in triage_data["report_markdown"]
     assert "Root Cause Analysis" in triage_data["report_markdown"]
+    assert triage_data["report_markdown"].index("### Executive Summary") < triage_data[
+        "report_markdown"
+    ].index("### 1. Incident Type(s) & Severity")
+
+    # Calibrated wording in fallback Executive Summary for Possible Account Compromise
+    from ai_triage import generate_fallback_triage_report
+
+    comp_report = generate_fallback_triage_report(
+        [
+            {
+                "type": "Possible Account Compromise",
+                "ip": "198.51.100.42",
+                "endpoint": "/login",
+                "mitre_id": "T1078",
+                "severity": "Critical",
+            }
+        ]
+    )
+    assert "possible account compromise (1)" in comp_report.lower()
 
     # 1-page PDF export
     pdf_resp = client.post(

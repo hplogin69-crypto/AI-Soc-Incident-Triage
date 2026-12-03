@@ -30,6 +30,17 @@
         </div>
 
         <div class="inner-topbar-right">
+          <div class="live-controls-bar">
+            <span class="kpi-meta mono ts-nowrap" id="mon-updated-at" title="<%= vm.updatedAtRaw %>">
+              Updated <%= vm.updatedAtTimeOnly %>
+            </span>
+            <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
+            <label class="toggle-label" for="toggle-auto-refresh" title="Toggle live polling every 5 seconds">
+              <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>Live</span>
+            </label>
+          </div>
           <%- include("partials/user-menu") %>
         </div>
       </div>
@@ -47,17 +58,6 @@
             SOAR Mitigated Events: <span id="mon-blocked-event-count"><%= vm.blockedEventCount %></span> &bull;
             Blocked Requests: <span id="mon-dropped-count"><%= vm.droppedCount %></span>
           </div>
-        </div>
-        <div class="live-controls-bar">
-          <span class="kpi-meta mono ts-nowrap" id="mon-updated-at" title="<%= vm.updatedAtRaw %>">
-            Updated <%= vm.updatedAtTimeOnly %>
-          </span>
-          <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
-          <label class="toggle-label" for="toggle-auto-refresh" title="Toggle live polling every 5 seconds">
-            <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
-            <span class="switch-track" aria-hidden="true"></span>
-            <span>Live</span>
-          </label>
         </div>
       </div>
 

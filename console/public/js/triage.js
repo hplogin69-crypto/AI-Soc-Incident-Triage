@@ -8,6 +8,7 @@
 
   var pendingAction = null; // { mode: "block" | "unblock", ip: string, reason: string }
   var lastFocusedBeforeModal = null;
+  var currentRenderedRanAt = "";
 
   function setFeedback(el, message, variant) {
     if (!el) return;
@@ -33,6 +34,10 @@
         var strong = document.createElement("strong");
         strong.textContent = seg.value;
         parent.appendChild(strong);
+      } else if (seg.type === "italic") {
+        var em = document.createElement("em");
+        em.textContent = seg.value;
+        parent.appendChild(em);
       } else if (seg.type === "code") {
         var code = document.createElement("code");
         code.textContent = seg.value;
@@ -43,20 +48,177 @@
     });
   }
 
+  function renderBlockList(parent, blocks) {
+    (Array.isArray(blocks) ? blocks : []).forEach(function (block) {
+      if (block.kind === "divider") {
+        var hr = document.createElement("hr");
+        hr.className = "report-divider";
+        parent.appendChild(hr);
+      } else if (block.kind === "note") {
+        var note = document.createElement("div");
+        note.className = "report-note";
+        appendInlineSegments(note, block.segments);
+        parent.appendChild(note);
+      } else if (block.kind === "heading") {
+        var h3 = document.createElement("h3");
+        h3.className = "report-h1";
+        appendInlineSegments(h3, block.segments);
+        parent.appendChild(h3);
+      } else if (block.kind === "subheading") {
+        var h4 = document.createElement("h4");
+        h4.className = "report-h3";
+        appendInlineSegments(h4, block.segments);
+        parent.appendChild(h4);
+      } else if (block.kind === "codeblock") {
+        var pre = document.createElement("pre");
+        pre.className = "report-code";
+        var codeEl = document.createElement("code");
+        codeEl.textContent = block.text || "";
+        pre.appendChild(codeEl);
+        parent.appendChild(pre);
+      } else if (block.kind === "table") {
+        var wrap = document.createElement("div");
+        wrap.className = "table-scroll report-table-wrap";
+        var table = document.createElement("table");
+        table.className = "soc-table report-table";
+
+        var thead = document.createElement("thead");
+        var headTr = document.createElement("tr");
+        (block.headers || []).forEach(function (cellSegs) {
+          var th = document.createElement("th");
+          appendInlineSegments(th, cellSegs);
+          headTr.appendChild(th);
+        });
+        thead.appendChild(headTr);
+        table.appendChild(thead);
+
+        var tbody = document.createElement("tbody");
+        (block.rows || []).forEach(function (row) {
+          var tr = document.createElement("tr");
+          (row || []).forEach(function (cellSegs) {
+            var td = document.createElement("td");
+            appendInlineSegments(td, cellSegs);
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        parent.appendChild(wrap);
+      } else if (block.kind === "list") {
+        var listEl = document.createElement(block.ordered ? "ol" : "ul");
+        listEl.className = "report-list";
+        (block.items || []).forEach(function (itemSegs) {
+          var li = document.createElement("li");
+          appendInlineSegments(li, itemSegs);
+          listEl.appendChild(li);
+        });
+        parent.appendChild(listEl);
+      } else {
+        var p = document.createElement("p");
+        p.className = "report-p";
+        appendInlineSegments(p, block.segments);
+        parent.appendChild(p);
+      }
+    });
+  }
+
+  function syncToggleAllButtonState() {
+    var container = document.getElementById("triage-report-container");
+    var toggleBtn = document.getElementById("btn-toggle-report-details");
+    if (!container || !toggleBtn) return;
+
+    var details = container.querySelectorAll("details.report-details");
+    if (!details.length) return;
+    var allOpen = true;
+    for (var i = 0; i < details.length; i += 1) {
+      if (!details[i].hasAttribute("open")) {
+        allOpen = false;
+        break;
+      }
+    }
+    toggleBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+    toggleBtn.setAttribute("data-expanded", allOpen ? "true" : "false");
+  }
+
+  function renderRecommendedActions(triageData) {
+    var recPanel = document.getElementById("triage-recommended-panel");
+    var recList = document.getElementById("triage-recommended-list");
+    if (!recPanel || !recList) return;
+
+    recList.textContent = "";
+    var recs = Array.isArray(triageData.recommendedIps) ? triageData.recommendedIps : [];
+    if (!triageData.hasReport || recs.length === 0) {
+      recPanel.classList.add("hidden");
+      return;
+    }
+
+    recPanel.classList.remove("hidden");
+    recs.forEach(function (rec) {
+      var row = document.createElement("div");
+      row.className = "recommended-row";
+
+      var info = document.createElement("div");
+      info.className = "recommended-info";
+
+      var ipSpan = document.createElement("span");
+      ipSpan.className = "mono recommended-ip";
+      ipSpan.textContent = rec.ip;
+
+      var metaSpan = document.createElement("span");
+      metaSpan.className = "kpi-meta";
+      metaSpan.textContent =
+        rec.vectors && rec.vectors.length
+          ? rec.eventCount + " event(s) \u2022 " + rec.vectors.join(", ")
+          : "Referenced in triage report";
+
+      info.appendChild(ipSpan);
+      info.appendChild(metaSpan);
+
+      var actionWrap = document.createElement("div");
+      if (rec.alreadyBlocked) {
+        var badge = document.createElement("span");
+        badge.className = "sev-badge sev-info";
+        badge.textContent = "Already Blocked";
+        actionWrap.appendChild(badge);
+      } else {
+        var approveBtn = document.createElement("button");
+        approveBtn.type = "button";
+        approveBtn.className = "btn btn-danger btn-sm btn-approve-block";
+        approveBtn.textContent = "Approve block";
+        approveBtn.setAttribute("data-ip", rec.ip);
+        approveBtn.setAttribute("data-reason", rec.defaultReason || "");
+        actionWrap.appendChild(approveBtn);
+      }
+
+      row.appendChild(info);
+      row.appendChild(actionWrap);
+      recList.appendChild(row);
+    });
+  }
+
   function renderTriageReport(triageData) {
     var container = document.getElementById("triage-report-container");
     var modeBadge = document.getElementById("triage-mode-badge");
+    var sevBadge = document.getElementById("triage-severity-badge");
     var ranAtEl = document.getElementById("triage-ran-at");
     var eventCountEl = document.getElementById("triage-event-count");
     var statusMsgEl = document.getElementById("triage-status-msg");
-    var recPanel = document.getElementById("triage-recommended-panel");
-    var recList = document.getElementById("triage-recommended-list");
 
     if (modeBadge) {
       modeBadge.className =
         "sev-badge " +
         (!triageData.hasReport ? "sev-info" : triageData.isAi ? "sev-ai" : "sev-medium");
       modeBadge.textContent = triageData.modeLabel || "Not run yet";
+    }
+    if (sevBadge) {
+      if (triageData.hasReport && triageData.detectedSeverity) {
+        sevBadge.className = "sev-badge " + (triageData.detectedSeverity.badgeClass || "sev-info");
+        sevBadge.textContent = "Severity: " + (triageData.detectedSeverity.label || "Low");
+        sevBadge.classList.remove("hidden");
+      } else {
+        sevBadge.classList.add("hidden");
+      }
     }
     if (ranAtEl) {
       ranAtEl.textContent = "Last run: " + (triageData.ranAtDisplay || "Not run yet");
@@ -75,111 +237,97 @@
       statusMsgEl.textContent = triageData.statusMessage || "";
     }
 
+    currentRenderedRanAt = triageData.ranAt || "";
+
     if (container) {
       container.textContent = "";
       if (!triageData.hasReport) {
         var empty = document.createElement("div");
         empty.className = "empty-state";
         empty.textContent =
-          "No triage report generated yet. Click Run AI Incident Triage above to produce an executive classification, attacker attribution, plain-English RCA, and remediation checklist.";
+          "No triage report generated yet. Click Run AI Incident Triage above to produce an executive summary, classification, attacker attribution, plain-English RCA, and remediation checklist.";
         container.appendChild(empty);
       } else {
-        var blocks =
-          Array.isArray(triageData.reportBlocks) && triageData.reportBlocks.length
-            ? triageData.reportBlocks
+        var st =
+          triageData.structured && Array.isArray(triageData.structured.detailSections)
+            ? triageData.structured
             : window.JecrcTriageFormat
-              ? window.JecrcTriageFormat.parseTriageMarkdown(triageData.reportMarkdown)
-              : [];
+              ? window.JecrcTriageFormat.structureTriageReport(triageData.reportMarkdown)
+              : { preambleBlocks: [], summarySection: null, detailSections: [] };
 
-        blocks.forEach(function (block) {
-          if (block.kind === "divider") {
-            var hr = document.createElement("hr");
-            hr.className = "report-divider";
-            container.appendChild(hr);
-          } else if (block.kind === "note") {
-            var note = document.createElement("div");
-            note.className = "report-note";
-            appendInlineSegments(note, block.segments);
-            container.appendChild(note);
-          } else if (block.kind === "heading") {
-            var h3 = document.createElement("h3");
-            h3.className = "report-h1";
-            appendInlineSegments(h3, block.segments);
-            container.appendChild(h3);
-          } else if (block.kind === "subheading") {
-            var h4 = document.createElement("h4");
-            h4.className = "report-h3";
-            appendInlineSegments(h4, block.segments);
-            container.appendChild(h4);
-          } else if (block.kind === "list") {
-            var listEl = document.createElement(block.ordered ? "ol" : "ul");
-            listEl.className = "report-list";
-            (block.items || []).forEach(function (itemSegs) {
-              var li = document.createElement("li");
-              appendInlineSegments(li, itemSegs);
-              listEl.appendChild(li);
-            });
-            container.appendChild(listEl);
-          } else {
-            var p = document.createElement("p");
-            p.className = "report-p";
-            appendInlineSegments(p, block.segments);
-            container.appendChild(p);
-          }
-        });
+        if (st.preambleBlocks && st.preambleBlocks.length > 0) {
+          renderBlockList(container, st.preambleBlocks);
+        }
+
+        if (st.summarySection) {
+          var sumBox = document.createElement("div");
+          sumBox.className = "triage-summary-box";
+          sumBox.setAttribute("aria-label", "Executive Summary");
+          var sumH = document.createElement("h3");
+          sumH.className = "triage-summary-heading";
+          sumH.textContent = st.summarySection.title || "Executive Summary";
+          sumBox.appendChild(sumH);
+          renderBlockList(sumBox, st.summarySection.blocks);
+          container.appendChild(sumBox);
+        }
+
+        if (st.detailSections && st.detailSections.length > 0) {
+          var toolbar = document.createElement("div");
+          toolbar.className = "report-toolbar";
+
+          var tbTitle = document.createElement("span");
+          tbTitle.className = "report-toolbar-title";
+          tbTitle.textContent =
+            "Detailed Breakdown (" + st.detailSections.length + " sections)";
+
+          var toggleAllBtn = document.createElement("button");
+          toggleAllBtn.type = "button";
+          toggleAllBtn.id = "btn-toggle-report-details";
+          toggleAllBtn.className = "btn btn-secondary btn-sm";
+          toggleAllBtn.setAttribute("data-expanded", "false");
+          toggleAllBtn.textContent = "Expand all";
+
+          toolbar.appendChild(tbTitle);
+          toolbar.appendChild(toggleAllBtn);
+          container.appendChild(toolbar);
+
+          var stack = document.createElement("div");
+          stack.className = "report-details-stack";
+
+          st.detailSections.forEach(function (sec) {
+            var details = document.createElement("details");
+            details.className = "report-details";
+
+            var summary = document.createElement("summary");
+            summary.className = "report-details-summary";
+
+            var titleSpan = document.createElement("span");
+            titleSpan.className = "report-details-title";
+            titleSpan.textContent = sec.title || "Section";
+            summary.appendChild(titleSpan);
+
+            if (sec.hint) {
+              var hintSpan = document.createElement("span");
+              hintSpan.className = "report-details-hint";
+              hintSpan.textContent = sec.hint;
+              summary.appendChild(hintSpan);
+            }
+
+            var body = document.createElement("div");
+            body.className = "report-details-body";
+            renderBlockList(body, sec.blocks);
+
+            details.appendChild(summary);
+            details.appendChild(body);
+            stack.appendChild(details);
+          });
+
+          container.appendChild(stack);
+        }
       }
     }
 
-    if (recPanel && recList) {
-      recList.textContent = "";
-      var recs = Array.isArray(triageData.recommendedIps) ? triageData.recommendedIps : [];
-      if (!triageData.hasReport || recs.length === 0) {
-        recPanel.classList.add("hidden");
-      } else {
-        recPanel.classList.remove("hidden");
-        recs.forEach(function (rec) {
-          var row = document.createElement("div");
-          row.className = "recommended-row";
-
-          var info = document.createElement("div");
-          info.className = "recommended-info";
-
-          var ipSpan = document.createElement("span");
-          ipSpan.className = "mono recommended-ip";
-          ipSpan.textContent = rec.ip;
-
-          var metaSpan = document.createElement("span");
-          metaSpan.className = "kpi-meta";
-          metaSpan.textContent =
-            rec.vectors && rec.vectors.length
-              ? rec.eventCount + " event(s) \u2022 " + rec.vectors.join(", ")
-              : "Referenced in triage report";
-
-          info.appendChild(ipSpan);
-          info.appendChild(metaSpan);
-
-          var actionWrap = document.createElement("div");
-          if (rec.alreadyBlocked) {
-            var badge = document.createElement("span");
-            badge.className = "sev-badge sev-info";
-            badge.textContent = "Already Blocked";
-            actionWrap.appendChild(badge);
-          } else {
-            var approveBtn = document.createElement("button");
-            approveBtn.type = "button";
-            approveBtn.className = "btn btn-danger btn-sm btn-approve-block";
-            approveBtn.textContent = "Approve block";
-            approveBtn.setAttribute("data-ip", rec.ip);
-            approveBtn.setAttribute("data-reason", rec.defaultReason || "");
-            actionWrap.appendChild(approveBtn);
-          }
-
-          row.appendChild(info);
-          row.appendChild(actionWrap);
-          recList.appendChild(row);
-        });
-      }
-    }
+    renderRecommendedActions(triageData);
   }
 
   function renderAttackerSelectors(vm) {
@@ -261,7 +409,7 @@
       tdOff.className = "empty-state";
       tdOff.textContent = vm.engineError || "Engine offline (127.0.0.1:8000 is unreachable).";
       trOff.appendChild(tdOff);
-      tbody.appendChild(tdOff ? trOff : trOff);
+      tbody.appendChild(trOff);
       return;
     }
 
@@ -350,6 +498,9 @@
     renderBlockedTable(vm);
     if (opts.updateReport && vm.triage) {
       renderTriageReport(vm.triage);
+    } else if (vm.triage) {
+      // Preserve open/closed <details> state; only update Approve/Already Blocked action panel
+      renderRecommendedActions(vm.triage);
     }
   }
 
@@ -367,12 +518,8 @@
         throw new Error("HTTP " + res.status);
       }
       var vm = await res.json();
-      // Keep existing report untouched during auto-refresh, only refresh live KPIs, IP options & blocklist
-      applyTriageSnapshot(vm, { updateReport: false });
-      if (vm.triage) {
-        // Refresh recommendation badges ("Approve block" vs "Already Blocked") cleanly
-        renderTriageReport(vm.triage);
-      }
+      var reportChanged = vm.triage && (vm.triage.ranAt || "") !== currentRenderedRanAt;
+      applyTriageSnapshot(vm, { updateReport: Boolean(reportChanged) });
     } catch (_err) {
       // Non-fatal on background poll
     }
@@ -444,6 +591,11 @@
       return;
     }
 
+    var ranAtEl = document.getElementById("triage-ran-at");
+    if (ranAtEl) {
+      currentRenderedRanAt = ranAtEl.getAttribute("title") || "";
+    }
+
     window.JecrcRefreshTriage = refreshTriageData;
 
     var runBtn = document.getElementById("btn-run-triage");
@@ -465,6 +617,38 @@
           ipInput.value = ipSelect.value;
         }
       });
+    }
+
+    // Expand all / Collapse all handler & manual <details> sync
+    document.addEventListener("click", function (ev) {
+      var toggleAllBtn = ev.target.closest("#btn-toggle-report-details");
+      if (toggleAllBtn) {
+        var container = document.getElementById("triage-report-container");
+        if (!container) return;
+        var detailsList = container.querySelectorAll("details.report-details");
+        var shouldOpen = toggleAllBtn.getAttribute("data-expanded") !== "true";
+        for (var i = 0; i < detailsList.length; i += 1) {
+          if (shouldOpen) {
+            detailsList[i].setAttribute("open", "");
+          } else {
+            detailsList[i].removeAttribute("open");
+          }
+        }
+        syncToggleAllButtonState();
+      }
+    });
+
+    var reportContainer = document.getElementById("triage-report-container");
+    if (reportContainer) {
+      reportContainer.addEventListener(
+        "toggle",
+        function (ev) {
+          if (ev.target && ev.target.matches && ev.target.matches("details.report-details")) {
+            syncToggleAllButtonState();
+          }
+        },
+        true
+      );
     }
 
     if (runBtn) {
@@ -616,7 +800,8 @@
           closeConfirmModal();
           setFeedback(soarFeedback, body.message || "SOAR blocklist updated.", "success");
           if (body.triageVm) {
-            applyTriageSnapshot(body.triageVm, { updateReport: true });
+            // Keep open <details> intact; refresh blocklist & Approve/Already Blocked state
+            applyTriageSnapshot(body.triageVm, { updateReport: false });
           } else {
             await refreshTriageData();
           }

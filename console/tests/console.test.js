@@ -630,4 +630,80 @@ describe("JECRC SOC Console Phase M2", () => {
       .expect("Content-Type", /application\/pdf/);
     assert.equal(pdfRes.body.slice(0, 5).toString("utf-8"), "%PDF-");
   });
+
+  it("places live controls in sticky top strip, shows summary-first report with collapsed <details>, renders Markdown tables/code blocks, and escapes XSS in tables/code", async () => {
+    const richClient = makeMockEngineClient({
+      triageResponse: {
+        event_count: 2,
+        is_ai: false,
+        status_message: "Rule-Based Fallback Mode Active.",
+        report_markdown: [
+          "### Executive Summary",
+          "- **Overall Severity:** **[Critical]** across 2 flagged events targeting `/courses` and `/login`.",
+          "- **Main Attack Types:** Telemetry indicates SQL Injection (SQLi) and possible account compromise.",
+          "- **Primary Root Cause:** Unparameterized query input handling and unthrottled `/login` attempts.",
+          "",
+          "### 1. Incident Type(s) & Severity",
+          "- **Overall Severity Rating**: **[Critical]**",
+          "",
+          "### 2. Attacker Profile & Attribution",
+          "| Attacker IP | Vector | Raw Evidence |",
+          "| --- | --- | --- |",
+          "| 203.0.113.88 | SQL Injection | <script>alert('tbl')</script> |",
+          "| 198.51.100.42 | Possible Compromise | <img src=x onerror=\"alert(2)\"> |",
+          "",
+          "### 3. Step-by-Step Remediation Plan",
+          "```python",
+          "cursor.execute('SELECT * FROM courses WHERE name = ?', (q,))",
+          "# <script>alert('code')</script>",
+          "```",
+        ].join("\n"),
+      },
+    });
+    const app = createApp({ config: TEST_CONFIG, engineClient: richClient });
+    const agent = await loginAgent(app);
+
+    // 1. Live Monitor & Triage place Updated/Refresh/Live controls inside .inner-topbar
+    for (const route of ["/live-monitor", "/triage"]) {
+      const pageRes = await agent.get(route).expect(200);
+      const topbarHtml = pageRes.text.split('class="inner-topbar"')[1].split('id="engine-offline-banner"')[0];
+      assert.equal(topbarHtml.includes('id="btn-toggle-sidebar"'), true);
+      assert.equal(topbarHtml.includes("Portal:"), true);
+      assert.equal(topbarHtml.includes('id="btn-refresh"'), true);
+      assert.equal(topbarHtml.includes('id="toggle-auto-refresh"'), true);
+      assert.equal(topbarHtml.includes('id="btn-user-menu"'), true);
+      assert.match(topbarHtml, /Updated \d{2}:\d{2}:\d{2} IST/);
+    }
+
+    // 2. Run triage and reload to verify server-rendered summary-first hierarchy + sanitization
+    const triageStart = await agent.get("/triage").expect(200);
+    const csrf = extractCsrfToken(triageStart.text);
+    await agent.post("/console-api/triage").set("X-CSRF-Token", csrf).send({ limit: 200 }).expect(200);
+
+    const rendered = await agent.get("/triage").expect(200);
+    // Visible Severity badge, Executive Summary, and Approve block buttons (outside <details>)
+    assert.equal(rendered.text.includes("Severity: Critical"), true);
+    assert.equal(rendered.text.includes('class="triage-summary-box"'), true);
+    assert.equal(rendered.text.includes("possible account compromise"), true);
+    assert.equal(rendered.text.includes('id="btn-toggle-report-details"'), true);
+    assert.equal(rendered.text.includes("Expand all"), true);
+    assert.equal(rendered.text.includes("Approve block"), true);
+
+    // Detailed sections use native <details> collapsed by default (no open attribute)
+    assert.equal(rendered.text.includes('<details class="report-details">'), true);
+    assert.equal(rendered.text.includes('<details class="report-details" open'), false);
+    assert.equal(rendered.text.includes("2. Attacker Profile &amp; Attribution"), true);
+
+    // Real HTML table and fenced code block rendered
+    assert.equal(rendered.text.includes('<table class="soc-table report-table">'), true);
+    assert.equal(rendered.text.includes('<pre class="report-code"><code>'), true);
+
+    // Attacker payloads inside tables and code blocks rendered strictly escaped as inert text
+    assert.equal(rendered.text.includes("<script>alert('tbl')</script>"), false);
+    assert.equal(rendered.text.includes("<script>alert('code')</script>"), false);
+    assert.equal(rendered.text.includes('<img src=x onerror="alert(2)">'), false);
+    assert.equal(rendered.text.includes("&lt;script&gt;alert(&#39;tbl&#39;)&lt;/script&gt;"), true);
+    assert.equal(rendered.text.includes("&lt;script&gt;alert(&#39;code&#39;)&lt;/script&gt;"), true);
+    assert.equal(rendered.text.includes("&lt;img src=x onerror=&#34;alert(2)&#34;&gt;"), true);
+  });
 });

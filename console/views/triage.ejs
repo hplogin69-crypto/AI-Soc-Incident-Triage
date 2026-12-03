@@ -30,6 +30,17 @@
         </div>
 
         <div class="inner-topbar-right">
+          <div class="live-controls-bar">
+            <span class="kpi-meta mono ts-nowrap" id="triage-updated-at" title="<%= vm.updatedAtRaw %>">
+              Updated <%= vm.updatedAtTimeOnly %>
+            </span>
+            <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
+            <label class="toggle-label" for="toggle-auto-refresh" title="Toggle live polling every 5 seconds">
+              <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
+              <span class="switch-track" aria-hidden="true"></span>
+              <span>Live</span>
+            </label>
+          </div>
           <%- include("partials/user-menu") %>
         </div>
       </div>
@@ -46,17 +57,6 @@
           <div class="kpi-meta mono">
             Human-in-the-loop containment &bull; Gemini RCA with deterministic offline fallback
           </div>
-        </div>
-        <div class="live-controls-bar">
-          <span class="kpi-meta mono ts-nowrap" id="triage-updated-at" title="<%= vm.updatedAtRaw %>">
-            Updated <%= vm.updatedAtTimeOnly %>
-          </span>
-          <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Refresh</button>
-          <label class="toggle-label" for="toggle-auto-refresh" title="Toggle live polling every 5 seconds">
-            <input type="checkbox" id="toggle-auto-refresh" class="switch-input" />
-            <span class="switch-track" aria-hidden="true"></span>
-            <span>Live</span>
-          </label>
         </div>
       </div>
 
@@ -143,6 +143,12 @@
           >
             <%= vm.triage.modeLabel %>
           </span>
+          <span
+            id="triage-severity-badge"
+            class="sev-badge <%= vm.triage.hasReport && vm.triage.detectedSeverity ? vm.triage.detectedSeverity.badgeClass : 'sev-info' %> <%= vm.triage.hasReport ? '' : 'hidden' %>"
+          >
+            Severity: <%= vm.triage.detectedSeverity ? vm.triage.detectedSeverity.label : 'Low' %>
+          </span>
           <span id="triage-ran-at" class="kpi-meta mono ts-nowrap" title="<%= vm.triage.ranAt %>">
             Last run: <%= vm.triage.ranAtDisplay %>
           </span>
@@ -155,26 +161,45 @@
         </div>
 
         <div id="triage-report-container" class="triage-report-body">
-          <% if (!vm.triage.hasReport) { %>
-            <div class="empty-state">
-              No triage report generated yet. Click <strong>Run AI Incident Triage</strong> above to produce an executive classification, attacker attribution, plain-English RCA, and remediation checklist.
-            </div>
-          <% } else { %>
-            <% vm.triage.reportBlocks.forEach(function (block) { %>
+          <% function renderBlockList(blocks) { %>
+            <% blocks.forEach(function (block) { %>
               <% if (block.kind === 'divider') { %>
                 <hr class="report-divider" />
               <% } else if (block.kind === 'note') { %>
                 <div class="report-note">
-                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
+                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'italic') { %><em><%= seg.value %></em><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
                 </div>
               <% } else if (block.kind === 'heading') { %>
                 <h3 class="report-h1">
-                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
+                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'italic') { %><em><%= seg.value %></em><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
                 </h3>
               <% } else if (block.kind === 'subheading') { %>
                 <h4 class="report-h3">
-                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
+                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'italic') { %><em><%= seg.value %></em><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
                 </h4>
+              <% } else if (block.kind === 'codeblock') { %>
+                <pre class="report-code"><code><%= block.text %></code></pre>
+              <% } else if (block.kind === 'table') { %>
+                <div class="table-scroll report-table-wrap">
+                  <table class="soc-table report-table">
+                    <thead>
+                      <tr>
+                        <% block.headers.forEach(function (cellSegs) { %>
+                        <th><% cellSegs.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'italic') { %><em><%= seg.value %></em><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %></th>
+                        <% }); %>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <% block.rows.forEach(function (row) { %>
+                      <tr>
+                        <% row.forEach(function (cellSegs) { %>
+                        <td><% cellSegs.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'italic') { %><em><%= seg.value %></em><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %></td>
+                        <% }); %>
+                      </tr>
+                      <% }); %>
+                    </tbody>
+                  </table>
+                </div>
               <% } else if (block.kind === 'list') { %>
                 <% if (block.ordered) { %>
                 <ol class="report-list">
@@ -182,7 +207,7 @@
                 <ul class="report-list">
                 <% } %>
                   <% block.items.forEach(function (itemSegs) { %>
-                  <li><% itemSegs.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %></li>
+                  <li><% itemSegs.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'italic') { %><em><%= seg.value %></em><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %></li>
                   <% }); %>
                 <% if (block.ordered) { %>
                 </ol>
@@ -191,10 +216,50 @@
                 <% } %>
               <% } else { %>
                 <p class="report-p">
-                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
+                  <% block.segments.forEach(function (seg) { %><% if (seg.type === 'bold') { %><strong><%= seg.value %></strong><% } else if (seg.type === 'italic') { %><em><%= seg.value %></em><% } else if (seg.type === 'code') { %><code><%= seg.value %></code><% } else { %><%= seg.value %><% } %><% }); %>
                 </p>
               <% } %>
             <% }); %>
+          <% } %>
+
+          <% if (!vm.triage.hasReport) { %>
+            <div class="empty-state">
+              No triage report generated yet. Click <strong>Run AI Incident Triage</strong> above to produce an executive summary, classification, attacker attribution, plain-English RCA, and remediation checklist.
+            </div>
+          <% } else { %>
+            <% var st = vm.triage.structured || { preambleBlocks: [], summarySection: null, detailSections: [] }; %>
+            <% if (st.preambleBlocks && st.preambleBlocks.length > 0) { %>
+              <% renderBlockList(st.preambleBlocks); %>
+            <% } %>
+            <% if (st.summarySection) { %>
+              <div class="triage-summary-box" aria-label="Executive Summary">
+                <h3 class="triage-summary-heading"><%= st.summarySection.title %></h3>
+                <% renderBlockList(st.summarySection.blocks); %>
+              </div>
+            <% } %>
+            <% if (st.detailSections && st.detailSections.length > 0) { %>
+              <div class="report-toolbar">
+                <span class="report-toolbar-title">Detailed Breakdown (<%= st.detailSections.length %> sections)</span>
+                <button type="button" id="btn-toggle-report-details" class="btn btn-secondary btn-sm" data-expanded="false">
+                  Expand all
+                </button>
+              </div>
+              <div class="report-details-stack">
+                <% st.detailSections.forEach(function (sec) { %>
+                <details class="report-details">
+                  <summary class="report-details-summary">
+                    <span class="report-details-title"><%= sec.title %></span>
+                    <% if (sec.hint) { %>
+                    <span class="report-details-hint"><%= sec.hint %></span>
+                    <% } %>
+                  </summary>
+                  <div class="report-details-body">
+                    <% renderBlockList(sec.blocks); %>
+                  </div>
+                </details>
+                <% }); %>
+              </div>
+            <% } %>
           <% } %>
         </div>
 

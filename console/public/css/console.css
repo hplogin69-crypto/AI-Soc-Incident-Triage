@@ -106,7 +106,7 @@ html {
   background-color: var(--bg-base);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -116,7 +116,7 @@ body {
   font-family: var(--font-sans);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .mono {
@@ -316,8 +316,7 @@ a {
   position: sticky;
   top: 0;
   z-index: 50;
-  background-color: rgba(11, 15, 25, 0.92);
-  backdrop-filter: blur(10px);
+  background-color: var(--bg-base);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -664,7 +663,7 @@ a {
    ========================================================================== */
 .hero-box {
   position: relative;
-  scroll-margin-top: 96px;
+  scroll-margin-top: 108px;
   border: 1px solid var(--brand-lime-border);
   border-radius: var(--radius-lg);
   padding: 56px 28px 36px;
@@ -782,7 +781,7 @@ a {
    ========================================================================== */
 .soc-section {
   margin-bottom: 52px;
-  scroll-margin-top: 96px;
+  scroll-margin-top: 108px;
 }
 
 .section-header {
@@ -1150,12 +1149,26 @@ a {
 }
 
 .inner-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 24px;
+  margin: -24px -28px 24px;
+  padding: 12px 28px;
+  background-color: var(--bg-base);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.inner-topbar-left,
+.inner-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .btn-icon-toggle {
@@ -1328,6 +1341,10 @@ a {
     margin-left: 0 !important;
     padding: 18px 16px;
   }
+  .inner-topbar {
+    margin: -18px -16px 18px;
+    padding: 10px 16px;
+  }
 }
 
 @media (max-width: 720px) {
@@ -1362,6 +1379,7 @@ a {
    Live Threat Monitor (Phase M3)
    ========================================================================== */
 .monitor-header {
+  scroll-margin-top: 88px;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -1595,6 +1613,7 @@ a {
    AI Incident Triage & SOAR Response (Phase M4)
    ========================================================================== */
 .triage-panel-card {
+  scroll-margin-top: 88px;
   background-color: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -1735,6 +1754,140 @@ a {
   padding: 2px 5px;
   border-radius: 4px;
   color: #e5e7eb;
+}
+
+.report-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.report-toolbar-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-family: var(--font-mono);
+}
+
+.triage-summary-box {
+  background-color: rgba(132, 204, 22, 0.06);
+  border: 1px solid rgba(163, 230, 53, 0.28);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  margin-bottom: 14px;
+}
+
+.triage-summary-heading {
+  margin: 0 0 8px 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--brand-lime-bright);
+  letter-spacing: 0.01em;
+}
+
+.report-details-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.report-details {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  overflow: hidden;
+}
+
+.report-details-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--text-primary);
+  user-select: none;
+}
+
+.report-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.report-details-summary::before {
+  content: "\25B8";
+  color: var(--brand-lime-bright);
+  font-size: 0.85rem;
+  transition: transform 0.15s ease;
+  margin-right: 4px;
+}
+
+.report-details[open] > .report-details-summary::before {
+  content: "\25BE";
+}
+
+.report-details-summary:hover {
+  background-color: var(--bg-card-hover);
+}
+
+.report-details-summary:focus-visible {
+  outline: 2px solid var(--brand-lime-bright);
+  outline-offset: -2px;
+}
+
+.report-details-title {
+  flex: 1 1 auto;
+}
+
+.report-details-hint {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.report-details-body {
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border-subtle);
+  background-color: rgba(11, 15, 25, 0.5);
+}
+
+.report-table-wrap {
+  margin: 10px 0 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.report-table th,
+.report-table td {
+  padding: 8px 10px;
+  font-size: 0.84rem;
+}
+
+.report-code {
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: #070A12;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #E2E8F0;
+}
+
+.triage-report-body pre.report-code code {
+  background-color: transparent;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
 }
 
 .recommended-panel {

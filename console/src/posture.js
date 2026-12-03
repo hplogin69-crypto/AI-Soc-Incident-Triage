@@ -10,7 +10,8 @@ const {
   getZoneAbbreviation,
 } = require("../public/js/time-format");
 const {
-  parseTriageMarkdown,
+  structureTriageReport,
+  extractReportSeverity,
   extractRecommendedIps,
 } = require("../public/js/triage-format");
 
@@ -487,6 +488,12 @@ function buildTriageViewModel(snapshot, timeZone = DEFAULT_TIMEZONE, lastTriageS
   const reportMarkdown = hasReport ? String(lastTriageSession.reportMarkdown) : "";
   const ranAt = hasReport && lastTriageSession.ranAt ? String(lastTriageSession.ranAt) : "";
   const isAi = hasReport ? Boolean(lastTriageSession.isAi) : false;
+  const structured = hasReport
+    ? structureTriageReport(reportMarkdown)
+    : { blocks: [], preambleBlocks: [], summarySection: null, detailSections: [] };
+  const detectedSeverity = hasReport
+    ? extractReportSeverity(reportMarkdown, rawEvents)
+    : { label: "N/A", badgeClass: "sev-info" };
 
   return {
     engineOnline,
@@ -517,8 +524,10 @@ function buildTriageViewModel(snapshot, timeZone = DEFAULT_TIMEZONE, lastTriageS
       eventCount: hasReport ? Number(lastTriageSession.eventCount || 0) : 0,
       ranAt,
       ranAtDisplay: ranAt ? formatDisplayTimestamp(ranAt, timeZone) || ranAt : "Not run yet",
+      detectedSeverity,
       reportMarkdown,
-      reportBlocks: hasReport ? parseTriageMarkdown(reportMarkdown) : [],
+      reportBlocks: structured.blocks,
+      structured,
       recommendedIps: hasReport
         ? extractRecommendedIps(reportMarkdown, rawEvents, rawBlocked)
         : [],
