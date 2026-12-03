@@ -298,6 +298,39 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     );
   }
 
+  async function fetchOsintSnapshot() {
+    const [osintRes] = await Promise.allSettled([
+      requestJson("/api/osint/overview", { timeoutMs: Math.max(timeoutMs, 5000) }),
+    ]);
+    const [portalRes] = await Promise.allSettled([requestJson("/api/portal-status")]);
+
+    const anyReachable =
+      osintRes.status === "fulfilled" || portalRes.status === "fulfilled";
+
+    if (!anyReachable) {
+      return {
+        engineOnline: false,
+        engineError: "Engine offline (127.0.0.1:8000 is unreachable).",
+        portalStatus: null,
+        osintOverview: null,
+      };
+    }
+
+    return {
+      engineOnline: true,
+      engineError: null,
+      portalStatus: portalRes.status === "fulfilled" ? portalRes.value : null,
+      osintOverview: osintRes.status === "fulfilled" ? osintRes.value : null,
+    };
+  }
+
+  async function lookupOsintIp(ip) {
+    const cleanIp = String(ip || "").trim();
+    return requestJson(`/api/osint/ip/${encodeURIComponent(cleanIp)}`, {
+      timeoutMs: Math.max(timeoutMs, 5000),
+    });
+  }
+
   async function clearLogs() {
     return requestJson("/api/logs?confirm=true", { method: "DELETE" });
   }
@@ -308,6 +341,8 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     fetchTriageSnapshot,
     fetchIncidentsSnapshot,
     fetchPlaybooksSnapshot,
+    fetchOsintSnapshot,
+    lookupOsintIp,
     blockIp,
     unblockIp,
     updateIncident,
@@ -323,6 +358,8 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
     getBlocklist: () => requestJson("/api/blocklist"),
     getIncidents: () => requestJson("/api/incidents", { timeoutMs: Math.max(timeoutMs, 5000) }),
     getPlaybooks: () => requestJson("/api/playbooks"),
+    getOsintOverview: () => requestJson("/api/osint/overview", { timeoutMs: Math.max(timeoutMs, 5000) }),
+    getOsintIp: (ip) => requestJson(`/api/osint/ip/${encodeURIComponent(String(ip || "").trim())}`),
   };
 }
 

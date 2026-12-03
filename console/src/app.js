@@ -24,6 +24,8 @@ const {
   buildTriageViewModel,
   buildIncidentsViewModel,
   buildPlaybooksViewModel,
+  normalizeOsintProfile,
+  buildOsintViewModel,
   formatDisplayTimestamp,
   MODULES,
 } = require("./posture");
@@ -278,28 +280,28 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
     });
   });
 
-  const placeholderDescriptions = {
-    "/osint": {
-      title: "OSINT Threat Intel",
-      subtitle: "Origin IP lookups and defensive threat intelligence enrichment.",
-      plannedPhase: "Phase M7",
-    },
-  };
+  app.get("/osint", requireAuth, async (req, res) => {
+    const requestedIp = req.query && typeof req.query.ip === "string" ? req.query.ip.trim() : "";
+    const snapshot = await engineClient.fetchOsintSnapshot();
+    let selectedProfile = null;
+    let lookupError = null;
+    if (requestedIp && snapshot.engineOnline) {
+      try {
+        selectedProfile = await engineClient.lookupOsintIp(requestedIp);
+      } catch (err) {
+        lookupError = (err && err.detail) || "Invalid IP address or lookup unavailable.";
+      }
+    }
+    const osintVm = buildOsintViewModel(snapshot, config.consoleTimezone, selectedProfile);
+    const csrfToken = generateCsrfToken(req, res, { overwrite: true });
 
-  for (const [routePath, meta] of Object.entries(placeholderDescriptions)) {
-    app.get(routePath, requireAuth, async (req, res) => {
-      const snapshot = await engineClient.fetchHomeSnapshot();
-      const viewModel = buildDashboardViewModel(snapshot, config.consoleTimezone);
-      const csrfToken = generateCsrfToken(req, res, { overwrite: true });
-
-      res.render("module-placeholder", {
-        csrfToken,
-        vm: viewModel,
-        pageMeta: meta,
-        navModules: MODULES,
-      });
+    res.render("osint", {
+      csrfToken,
+      vm: osintVm,
+      navModules: MODULES,
+      lookupError,
     });
-  }
+  });
 
   // ==========================================================================
   // Authenticated Browser-to-Express API (for Refresh / Auto-Refresh / Clear Logs)
@@ -373,6 +375,53 @@ function createApp({ config, engineClient, loginRateLimitMax = 20 }) {
     const playbooksVm = buildPlaybooksViewModel(snapshot, config.consoleTimezone, req.query);
     res.json(playbooksVm);
   });
+
+  app.get("/console-api/osint-data", requireAuth, async (req, res) => {
+    const requestedIp = req.query && typeof req.query.ip === "string" ? req.query.ip.trim() : "";
+    const snapshot = await engineClient.fetchOsintSnapshot();
+    let selectedProfile = null;
+    if (requestedIp && snapshot.engineOnline) {
+      try {
+        selectedProfile = await engineClient.lookupOsintIp(requestedIp);
+      } catch (_err) {
+        selectedProfile = null;
+      }
+    }
+    const osintVm = buildOsintViewModel(snapshot, config.consoleTimezone, selectedProfile);
+    res.json(osintVm);
+  });
+
+  app.post(
+    "/console-api/osint/lookup",
+    requireAuth,
+    doubleCsrfProtection,
+    async (req, res) => {
+      const rawIp = req.body && typeof req.body.ip === "string" ? req.body.ip.trim() : "";
+      if (!rawIp) {
+        return res.status(400).json({ ok: false, error: "IP address cannot be empty." });
+      }
+      if (rawIp.length > 64) {
+        return res.status(400).json({ ok: false, error: "IP address exceeds maximum length." });
+      }
+      try {
+        const result = await engineClient.lookupOsintIp(rawIp);
+        const profile = normalizeOsintProfile(result);
+        return res.json({
+          ok: true,
+          profile,
+        });
+      } catch (err) {
+        const code =
+          err && (err.status === 400 || err.status === 422) ? err.status : 502;
+        return res.status(code).json({
+          ok: false,
+          error:
+            (err && err.detail) ||
+            "Unable to look up IP: invalid IP format or Engine API unreachable.",
+        });
+      }
+    }
+  );
 
   app.patch(
     "/console-api/incidents/:id/playbook",

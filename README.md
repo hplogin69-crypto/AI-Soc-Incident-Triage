@@ -199,10 +199,13 @@ Or run individual scenarios:
 5. **Session State Persistence**: Triage reports and generated PDF bytes remain preserved across dashboard reloads.
 6. **Telemetry Management**: Manual refresh, optional 5-second live auto-refresh toggle (auto-disabled during triage), and safe log clearing with confirmation.
 7. **SOC Playbooks Framework**: Phases follow the classic incident-handling lifecycle; see NIST SP 800-61 Rev. 3 (2025), which supersedes Rev. 2 and aligns incident response with CSF 2.0.
+8. **OSINT Threat Intel & 3D Threat Globe (`/osint`)**: Offline-first IP classification (`Loopback`, `RFC 1918`, `RFC 5737`, `Public Routable`), telemetry enrichment, lab simulator geolocation (`simulated=true` badge), and an interactive locally bundled Plotly orthographic 3D threat globe centered on JECRC SOC (Jaipur).
 
 ---
 
 ## ⚠️ Known Limitations & Security Considerations
+
+* **Optional Live OSINT Geolocation (`OSINT_ENABLE_LIVE_LOOKUP`):** Live external IP lookup is **OFF by default**. When explicitly enabled (`OSINT_ENABLE_LIVE_LOOKUP=true`), only `Public Routable` IPs are queried against `http://ip-api.com/json/{ip}` (never private, loopback, RFC 5737 documentation, link-local, multicast, or reserved addresses). Note that the free `ip-api.com` tier uses **unencrypted HTTP** and is **rate-limited** (45 requests/minute), so results are cached in memory with a 3-second timeout and fallback cleanly to `"No location data"` on failures or rate limits.
 
 * **`X-Forwarded-For` Header Trust:** The target Flask portal (`app.py`) inspects the `X-Forwarded-For` HTTP header to determine the client IP address. This design is implemented strictly for **student and academic demonstration purposes**, enabling the local attack simulator script (`attack_simulator.py`) to simulate diverse attacker IPs (e.g., `198.51.100.42`, `203.0.113.88`, `192.0.2.77`, `198.51.100.199`) from a single machine.
 * **Production Deployment Note:** In an enterprise or production environment, trusting untrusted `X-Forwarded-For` headers can allow malicious actors to spoof legitimate IPs to evade detection or trigger denial-of-service by causing benign IPs to be blocked. Production architectures must:

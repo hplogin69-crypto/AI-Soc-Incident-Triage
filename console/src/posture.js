@@ -65,9 +65,9 @@ const MODULES = [
     href: "/osint",
     name: "OSINT Threat Intel",
     tag: "INTEL",
-    exists: false,
-    status: "Coming soon",
-    description: "IP lookup, origin context, and external indicator enrichment workspace.",
+    exists: true,
+    status: "Ready",
+    description: "IP classification, telemetry enrichment, simulated geo mapping, and 3D threat globe.",
   },
 ];
 
@@ -735,6 +735,100 @@ function buildPlaybooksViewModel(snapshot, timeZone = DEFAULT_TIMEZONE, queryPar
   };
 }
 
+function normalizeOsintProfile(raw) {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+  const geo = raw.geo && typeof raw.geo === "object" ? raw.geo : {};
+  const hasLocation = Boolean(geo.has_location && typeof geo.lat === "number" && typeof geo.lon === "number");
+  const related = Array.isArray(raw.related_incidents) ? raw.related_incidents : [];
+  return {
+    ip: String(raw.ip || ""),
+    networkClass: String(raw.network_class || "Unknown"),
+    simulated: Boolean(raw.simulated || geo.simulated),
+    hasLocation,
+    locationLabel: String(geo.location_label || "No location data"),
+    city: geo.city ? String(geo.city) : null,
+    country: geo.country ? String(geo.country) : null,
+    lat: hasLocation ? Number(geo.lat) : null,
+    lon: hasLocation ? Number(geo.lon) : null,
+    isp: geo.isp ? String(geo.isp) : null,
+    geoSource: String(geo.source || "offline"),
+    lookupNote: geo.lookup_note ? String(geo.lookup_note) : null,
+    totalRequests: Number(raw.total_requests) || 0,
+    eventCount: Number(raw.event_count) || 0,
+    attackTypes: Array.isArray(raw.attack_types) ? raw.attack_types.map(String) : [],
+    mitreIds: Array.isArray(raw.mitre_ids) ? raw.mitre_ids.map(String) : [],
+    targetedEndpoints: Array.isArray(raw.targeted_endpoints) ? raw.targeted_endpoints.map(String) : [],
+    relatedIncidentIds: Array.isArray(raw.related_incident_ids) ? raw.related_incident_ids.map(String) : [],
+    relatedIncidents: related.map((inc) => ({
+      id: String((inc && inc.id) || ""),
+      severity: String((inc && inc.severity) || "Info"),
+      badgeClass: severityBadgeClass(inc && inc.severity),
+      status: String((inc && inc.status) || "New"),
+      stageChainDisplay: Array.isArray(inc && inc.stage_chain)
+        ? inc.stage_chain.join(" \u2192 ")
+        : "Observed",
+      eventCount: Number(inc && inc.event_count) || 0,
+    })),
+    isBlocked: Boolean(raw.is_blocked),
+    quarantineStatus: String(raw.quarantine_status || "Not Blocked"),
+  };
+}
+
+function buildOsintViewModel(snapshot, timeZone = DEFAULT_TIMEZONE, selectedProfileRaw = null) {
+  const engineOnline = Boolean(snapshot && snapshot.engineOnline);
+  const portal = (snapshot && snapshot.portalStatus) || null;
+  const overview = (snapshot && snapshot.osintOverview) || null;
+
+  const portalOnline = Boolean(engineOnline && portal && portal.online);
+  const portalCheckedAt =
+    engineOnline && portal && portal.checked_at ? String(portal.checked_at) : "";
+  const updatedRaw = portalCheckedAt || new Date().toISOString();
+  const updatedTimeDisplay = formatTimeOnly(updatedRaw, timeZone);
+
+  const jecrcSoc =
+    overview && overview.jecrc_soc && typeof overview.jecrc_soc === "object"
+      ? {
+          name: String(overview.jecrc_soc.name || "JECRC SOC (Jaipur)"),
+          city: String(overview.jecrc_soc.city || "Jaipur"),
+          country: String(overview.jecrc_soc.country || "India"),
+          lat: Number(overview.jecrc_soc.lat) || 26.7755,
+          lon: Number(overview.jecrc_soc.lon) || 75.8775,
+        }
+      : {
+          name: "JECRC SOC (Jaipur)",
+          city: "Jaipur",
+          country: "India",
+          lat: 26.7755,
+          lon: 75.8775,
+        };
+
+  const attackers =
+    engineOnline && overview && Array.isArray(overview.attackers)
+      ? overview.attackers.map(normalizeOsintProfile).filter(Boolean)
+      : [];
+
+  const activeProfile =
+    normalizeOsintProfile(selectedProfileRaw) || (attackers.length > 0 ? attackers[0] : null);
+
+  return {
+    engineOnline,
+    engineError: (snapshot && snapshot.engineError) || null,
+    consoleTimezone: timeZone,
+    timeZoneAbbr: getZoneAbbreviation(timeZone),
+    updatedAtRaw: updatedRaw,
+    updatedAtTimeOnly: updatedTimeDisplay,
+    portalOnline,
+    portalLabel: !engineOnline ? "Engine Offline" : portalOnline ? "Online" : "Offline",
+    liveLookupEnabled: Boolean(overview && overview.live_lookup_enabled),
+    jecrcSoc,
+    attackerCount: attackers.length,
+    attackers,
+    activeProfile,
+  };
+}
+
 module.exports = {
   MODULES,
   PIPELINE_STEPS,
@@ -748,4 +842,6 @@ module.exports = {
   buildTriageViewModel,
   buildIncidentsViewModel,
   buildPlaybooksViewModel,
+  normalizeOsintProfile,
+  buildOsintViewModel,
 };

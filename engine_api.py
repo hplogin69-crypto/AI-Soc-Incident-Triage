@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field
 from ai_triage import run_ai_triage
 import blocklist
 import incidents
+import osint
 import playbooks_catalog
 from log_analyzer import analyze_logs, read_logs_from_file
 from report_generator import generate_pdf_report
@@ -264,6 +265,30 @@ class UpdateIncidentPlaybookRequest(BaseModel):
         description="Full list of checked fixed step IDs for this playbook (idempotent replacement).",
         examples=[["sqli-det-1", "sqli-con-1"]],
     )
+
+
+class OsintIpResponse(BaseModel):
+    ip: str
+    network_class: str
+    geo: Dict[str, Any]
+    simulated: bool
+    total_requests: int = Field(..., ge=0)
+    event_count: int = Field(..., ge=0)
+    attack_types: List[str]
+    mitre_ids: List[str]
+    targeted_endpoints: List[str]
+    related_incident_ids: List[str]
+    related_incidents: List[Dict[str, Any]]
+    is_blocked: bool
+    quarantine_status: str
+    blocked_record: Optional[Dict[str, Any]] = None
+
+
+class OsintOverviewResponse(BaseModel):
+    jecrc_soc: Dict[str, Any]
+    live_lookup_enabled: bool
+    attacker_count: int = Field(..., ge=0)
+    attackers: List[OsintIpResponse]
 
 
 # ==============================================================================
@@ -708,6 +733,45 @@ def patch_incident_playbook(
             detail=f"Incident '{incident_id}' no longer exists.",
         )
     return UpdateIncidentResponse(status="updated", incident=updated)
+
+
+@app.get(
+    "/api/osint/overview",
+    response_model=OsintOverviewResponse,
+    summary="List OSINT Threat Intel for Flagged Attacker IPs",
+    description="Returns JECRC SOC Jaipur anchor, live lookup setting status, and offline/enriched OSINT profiles for all flagged attacker IPs in telemetry.",
+    dependencies=[Depends(verify_api_key)],
+)
+def get_osint_overview() -> OsintOverviewResponse:
+    return OsintOverviewResponse(
+        **osint.build_osint_overview(LOG_FILE, INCIDENTS_FILE)
+    )
+
+
+@app.get(
+    "/api/osint/ip/{ip}",
+    response_model=OsintIpResponse,
+    summary="Inspect OSINT Context and Telemetry Enrichment for an IP",
+    description="Validates IP with ipaddress, classifies network scope, enriches with live logs/incidents/blocklist, and resolves offline lab geo or optional live public geo.",
+    dependencies=[Depends(verify_api_key)],
+)
+def get_osint_ip(
+    ip: str = ApiPath(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="IPv4 or IPv6 literal to inspect.",
+        examples=["203.0.113.88"],
+    )
+) -> OsintIpResponse:
+    try:
+        report = osint.build_ip_osint_report(ip, LOG_FILE, INCIDENTS_FILE)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid IP address: {exc}",
+        ) from exc
+    return OsintIpResponse(**report)
 
 
 @app.delete(

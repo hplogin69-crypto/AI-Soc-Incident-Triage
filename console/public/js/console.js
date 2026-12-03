@@ -246,6 +246,9 @@
     if (typeof window.JecrcRefreshPlaybooks === "function") {
       return window.JecrcRefreshPlaybooks();
     }
+    if (typeof window.JecrcRefreshOsint === "function") {
+      return window.JecrcRefreshOsint();
+    }
     return refreshHomeData();
   }
 

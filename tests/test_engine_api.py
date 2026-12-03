@@ -484,3 +484,65 @@ def test_playbooks_catalog_progress_persistence_and_stale_handling(isolated_engi
     cleared = client.delete("/api/logs?confirm=true", headers=auth_headers())
     assert cleared.status_code == 200
     assert json.loads(engine_api.INCIDENTS_FILE.read_text(encoding="utf-8")) == {}
+
+
+def test_osint_endpoints_auth_validation_and_telemetry_enrichment(isolated_engine, monkeypatch):
+    client, log_file, _ = isolated_engine
+    monkeypatch.delenv("OSINT_ENABLE_LIVE_LOOKUP", raising=False)
+
+    # API key enforced
+    assert client.get("/api/osint/overview").status_code == 401
+    assert client.get("/api/osint/ip/203.0.113.88").status_code == 401
+    assert client.get("/api/osint/ip/203.0.113.88", headers={"X-API-Key": "wrong"}).status_code == 401
+
+    # Invalid IPs return 400
+    for bad in ("not-an-ip", "999.999.999.999", "abc.def"):
+        bad_res = client.get(f"/api/osint/ip/{bad}", headers=auth_headers())
+        assert bad_res.status_code == 400
+
+    # Seed flagged events from simulator IP 203.0.113.88
+    log_file.write_text(
+        "\n".join(
+            json.dumps(e)
+            for e in [
+                {
+                    "timestamp": "2026-12-03T11:00:00+00:00",
+                    "ip": "203.0.113.88",
+                    "method": "GET",
+                    "endpoint": "/.env",
+                    "status": 404,
+                    "inputs": {},
+                },
+                {
+                    "timestamp": "2026-12-03T11:01:00+00:00",
+                    "ip": "203.0.113.88",
+                    "method": "GET",
+                    "endpoint": "/courses",
+                    "status": 200,
+                    "inputs": {"query": "' OR 1=1 --"},
+                },
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    ip_res = client.get("/api/osint/ip/203.0.113.88", headers=auth_headers())
+    assert ip_res.status_code == 200
+    body = ip_res.json()
+    assert body["network_class"] == "Documentation / Simulator Range (RFC 5737)"
+    assert body["simulated"] is True
+    assert body["geo"]["location_label"] == "Frankfurt, Germany"
+    assert set(body["mitre_ids"]) == {"T1595", "T1190"}
+    assert body["event_count"] == 2
+    assert len(body["related_incident_ids"]) == 1
+    assert body["quarantine_status"] == "Not Blocked"
+
+    ov_res = client.get("/api/osint/overview", headers=auth_headers())
+    assert ov_res.status_code == 200
+    ov = ov_res.json()
+    assert ov["jecrc_soc"]["lat"] == 26.7755
+    assert ov["jecrc_soc"]["lon"] == 75.8775
+    assert ov["live_lookup_enabled"] is False
+    assert ov["attacker_count"] == 1
+    assert ov["attackers"][0]["ip"] == "203.0.113.88"

@@ -2224,3 +2224,129 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+ * OSINT Threat Intel & 3D Globe (/osint)
+ * ============================================================================ */
+
+.osint-scope-bar {
+  align-items: flex-end;
+}
+
+.osint-lookup-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  flex: 1 1 320px;
+}
+
+.osint-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(380px, 1.35fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.osint-meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.osint-sim-badge {
+  background-color: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #FCD34D;
+}
+
+.osint-detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.osint-detail-row {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.osint-detail-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.osint-detail-value {
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.osint-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.osint-incidents-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.osint-inc-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  text-decoration: none;
+  font-size: 0.85rem;
+}
+
+.osint-inc-link:hover {
+  border-color: var(--brand-lime);
+}
+
+.osint-globe-wrap {
+  width: 100%;
+  min-height: 460px;
+  height: 460px;
+  position: relative;
+}
+
+.osint-mode-toggle {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.osint-mode-btn.active {
+  background-color: var(--brand-lime);
+  color: #0B0F19;
+  border-color: var(--brand-lime);
+}
+
+@media (max-width: 1024px) {
+  .osint-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .osint-globe-wrap {
+    min-height: 380px;
+    height: 380px;
+  }
+}

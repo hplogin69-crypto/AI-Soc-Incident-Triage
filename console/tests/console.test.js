@@ -448,6 +448,102 @@ function makeMockEngineClient(overrides = {}) {
         incident: updated,
       };
     },
+    async fetchOsintSnapshot() {
+      const incSnap = await client.fetchIncidentsSnapshot();
+      const attackerProfiles = await Promise.all(
+        incSnap.incidentsPayload.incidents.map((inc) => client.lookupOsintIp(inc.ip))
+      );
+      return {
+        engineOnline: true,
+        engineError: null,
+        portalStatus: incSnap.portalStatus,
+        osintOverview: {
+          jecrc_soc: {
+            name: "JECRC SOC (Jaipur)",
+            city: "Jaipur",
+            country: "India",
+            lat: 26.7755,
+            lon: 75.8775,
+          },
+          live_lookup_enabled: false,
+          attacker_count: attackerProfiles.length,
+          attackers: attackerProfiles,
+        },
+      };
+    },
+    async lookupOsintIp(ip) {
+      const cleanIp = String(ip || "").trim();
+      if (cleanIp === "not-an-ip" || cleanIp === "999.999.999.999") {
+        const err = new Error("Invalid IP");
+        err.status = 400;
+        err.detail = `Invalid IP address: '${cleanIp}'`;
+        throw err;
+      }
+      const inc = baseIncidents.find((i) => i.ip === cleanIp);
+      const isBlocked = blockedState.some((b) => b.ip === cleanIp);
+      const simMap = {
+        "198.51.100.42": { city: "Ashburn", country: "United States", lat: 39.0438, lon: -77.4874 },
+        "203.0.113.88": { city: "Frankfurt", country: "Germany", lat: 50.1109, lon: 8.6821 },
+        "192.0.2.77": { city: "Moscow", country: "Russia", lat: 55.7558, lon: 37.6173 },
+        "198.51.100.199": { city: "Singapore", country: "Singapore", lat: 1.3521, lon: 103.8198 },
+        "127.0.0.1": { city: "Jaipur", country: "India", lat: 26.9124, lon: 75.7873 },
+      };
+      const simGeo = simMap[cleanIp];
+      const netClass =
+        cleanIp === "127.0.0.1"
+          ? "Loopback / Local Test Traffic"
+          : simGeo
+            ? "Documentation / Simulator Range (RFC 5737)"
+            : "Public Routable";
+      return {
+        ip: cleanIp,
+        network_class: netClass,
+        geo: simGeo
+          ? {
+              has_location: true,
+              location_label: `${simGeo.city}, ${simGeo.country}`,
+              city: simGeo.city,
+              country: simGeo.country,
+              lat: simGeo.lat,
+              lon: simGeo.lon,
+              isp: "Lab Simulator Range",
+              simulated: true,
+              source: "lab_simulator_table",
+            }
+          : {
+              has_location: false,
+              location_label: "No location data",
+              city: null,
+              country: null,
+              lat: null,
+              lon: null,
+              isp: null,
+              simulated: false,
+              source: "offline",
+            },
+        simulated: Boolean(simGeo),
+        total_requests: inc ? inc.event_count + 1 : 0,
+        event_count: inc ? inc.event_count : 0,
+        attack_types: inc ? ["SQL Injection (SQLi)"] : [],
+        mitre_ids: inc ? inc.mitre_ids : [],
+        targeted_endpoints: inc ? inc.endpoints : [],
+        related_incident_ids: inc ? [inc.id] : [],
+        related_incidents: inc
+          ? [
+              {
+                id: inc.id,
+                severity: inc.severity,
+                status: inc.status,
+                stage_chain: inc.stage_chain,
+                event_count: inc.event_count,
+              },
+            ]
+          : [],
+        is_blocked: isBlocked,
+        quarantine_status:
+          cleanIp === "127.0.0.1" ? "Protected (Localhost)" : isBlocked ? "Quarantined" : "Not Blocked",
+      };
+    },
   };
 
   return client;
@@ -608,12 +704,12 @@ describe("JECRC SOC Console Phase M2", () => {
     const homeRes = await agent.get("/").expect(200);
     assert.equal(homeRes.text.includes('title="2026-12-02T10:00:05Z"'), true);
     assert.equal(homeRes.text.includes("02 Dec, 15:30:05 IST"), true);
-    // Built Live Threat Monitor, AI Incident Triage, Incidents, & Playbooks modules have links; OSINT stays "Coming soon" without links
+    // All 5 console modules (Monitor, Triage, Incidents, Playbooks, OSINT) are Ready and linked on Home
     assert.equal(homeRes.text.includes('href="/live-monitor"'), true);
     assert.equal(homeRes.text.includes('href="/triage" class="module-card"'), true);
     assert.equal(homeRes.text.includes('href="/incidents" class="module-card"'), true);
     assert.equal(homeRes.text.includes('href="/playbooks" class="module-card"'), true);
-    assert.equal(homeRes.text.includes('href="/osint" class="module-card"'), false);
+    assert.equal(homeRes.text.includes('href="/osint" class="module-card"'), true);
   });
 
   it("renders Live Threat Monitor with empty logs cleanly and escapes XSS payloads in logs/events", async () => {
@@ -1236,5 +1332,97 @@ describe("JECRC SOC Console Phase M2", () => {
       .replace(/\/\/.*$/gm, "");
     assert.equal(clientJs.includes("localStorage"), false);
     assert.equal(clientJs.includes("innerHTML"), false);
+  });
+
+  it("renders OSINT Threat Intel with local Plotly globe, enforces auth/CSRF, shows simulated badge, and escapes XSS telemetry", async () => {
+    const xssIncidents = [
+      {
+        id: "INC-20261202-xss1",
+        ip: "203.0.113.88",
+        local_test_traffic: false,
+        traffic_label: "External / Simulated IP",
+        severity: "High",
+        stage_chain: ["Recon", "<script>alert('stage')</script>"],
+        mitre_ids: ["T1595", "T1190"],
+        endpoints: ["/<img src=x onerror=\"alert(7)\">"],
+        event_count: 2,
+        first_seen: "2026-12-02T10:00:00Z",
+        last_seen: "2026-12-02T10:05:00Z",
+        blocked: false,
+        containment_state: "Uncontained",
+        status: "New",
+        notes: "",
+        updated_at: null,
+        recommended_playbook_id: "sqli",
+        playbook_progress: {},
+        events: [],
+      },
+    ];
+    const app = createApp({
+      config: TEST_CONFIG,
+      engineClient: makeMockEngineClient({ incidents: xssIncidents }),
+    });
+
+    // Unauthenticated requests blocked
+    await request(app).get("/osint").expect(302);
+    await request(app).get("/console-api/osint-data").expect(401);
+    await request(app).post("/console-api/osint/lookup").send({ ip: "203.0.113.88" }).expect(401);
+
+    const agent = await loginAgent(app);
+
+    // Home marks OSINT Threat Intel as Ready with link to /osint
+    const homeRes = await agent.get("/").expect(200);
+    assert.equal(homeRes.text.includes('href="/osint" class="module-card"'), true);
+
+    // /osint page renders local Plotly, globe controls, Simulated Threat Origin badge, linked incidents, and escaped telemetry XSS
+    const osintRes = await agent.get("/osint").expect(200);
+    const csrf = extractCsrfToken(osintRes.text);
+    assert.equal(osintRes.text.includes('src="/vendor/plotly.min.js"'), true);
+    assert.equal(osintRes.text.includes('src="/js/osint.js"'), true);
+    assert.equal(osintRes.text.includes('id="osint-threat-globe"'), true);
+    assert.equal(osintRes.text.includes('id="btn-globe-selected"'), true);
+    assert.equal(osintRes.text.includes('id="btn-globe-all"'), true);
+    assert.equal(osintRes.text.includes("Simulated Threat Origin"), true);
+    assert.equal(osintRes.text.includes("Documentation / Simulator Range (RFC 5737)"), true);
+    assert.equal(osintRes.text.includes("Frankfurt, Germany"), true);
+    assert.equal(osintRes.text.includes("INC-20261202-xss1"), true);
+
+    // Strict XSS escaping of attacker telemetry strings on SSR
+    assert.equal(osintRes.text.includes("<script>alert('stage')</script>"), false);
+    assert.equal(osintRes.text.includes('<img src=x onerror="alert(7)">'), false);
+    assert.equal(osintRes.text.includes("&lt;script&gt;alert(&#39;stage&#39;)&lt;/script&gt;"), true);
+    assert.equal(osintRes.text.includes("&lt;img src=x onerror=&#34;alert(7)&#34;&gt;"), true);
+
+    // CSRF + IP validation on POST /console-api/osint/lookup
+    await agent.post("/console-api/osint/lookup").send({ ip: "8.8.8.8" }).expect(403);
+    await agent
+      .post("/console-api/osint/lookup")
+      .set("X-CSRF-Token", csrf)
+      .send({ ip: "not-an-ip" })
+      .expect(400);
+
+    const pubRes = await agent
+      .post("/console-api/osint/lookup")
+      .set("X-CSRF-Token", csrf)
+      .send({ ip: "8.8.8.8" })
+      .expect(200);
+    assert.equal(pubRes.body.ok, true);
+    assert.equal(pubRes.body.profile.networkClass, "Public Routable");
+    assert.equal(pubRes.body.profile.simulated, false);
+    assert.equal(pubRes.body.profile.locationLabel, "No location data");
+
+    // Client-side osint.js must never use innerHTML or external CDNs, and must wire JecrcResizeCharts
+    const osintJs = fs
+      .readFileSync(path.join(__dirname, "..", "public", "js", "osint.js"), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    assert.equal(osintJs.includes("innerHTML"), false);
+    assert.equal(osintJs.includes("https://"), false);
+    assert.equal(osintJs.includes("http://"), false);
+    assert.equal(osintJs.includes("JecrcResizeCharts"), true);
+    assert.equal(osintJs.includes("orthographic"), true);
+    assert.equal(osintJs.includes('topojsonURL: "/vendor/"'), true);
+    assert.equal(osintJs.includes("#0B0F19"), true);
+    assert.equal(osintJs.includes("#1E293B"), true);
   });
 });
