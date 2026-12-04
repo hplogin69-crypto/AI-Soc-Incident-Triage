@@ -22,8 +22,8 @@ function createEngineClient({ engineUrl, engineApiKey, timeoutMs = 2500, fetchIm
       let detail = `HTTP ${res.status}`;
       try {
         const errBody = await res.json();
-        if (errBody && errBody.detail) {
-          detail = String(errBody.detail);
+        if (errBody && typeof errBody.detail === "string" && errBody.detail.trim()) {
+          detail = errBody.detail.trim();
         }
       } catch {
         // Ignore body parse errors

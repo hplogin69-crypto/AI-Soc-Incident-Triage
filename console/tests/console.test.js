@@ -476,7 +476,7 @@ function makeMockEngineClient(overrides = {}) {
       if (cleanIp === "not-an-ip" || cleanIp === "999.999.999.999") {
         const err = new Error("Invalid IP");
         err.status = 400;
-        err.detail = `Invalid IP address: '${cleanIp}'`;
+        err.detail = "Enter a valid IPv4 or IPv6 address.";
         throw err;
       }
       const inc = baseIncidents.find((i) => i.ip === cleanIp);
@@ -1395,11 +1395,27 @@ describe("JECRC SOC Console Phase M2", () => {
 
     // CSRF + IP validation on POST /console-api/osint/lookup
     await agent.post("/console-api/osint/lookup").send({ ip: "8.8.8.8" }).expect(403);
-    await agent
+    const badIpRes = await agent
       .post("/console-api/osint/lookup")
       .set("X-CSRF-Token", csrf)
       .send({ ip: "not-an-ip" })
       .expect(400);
+    assert.equal(badIpRes.body.error, "Enter a valid IPv4 or IPv6 address.");
+
+    // engineClient never turns non-string/array error details into "[object Object]"
+    const rawDetailClient = createEngineClient({
+      engineUrl: "http://127.0.0.1:8000",
+      engineApiKey: "unused",
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ detail: [{ msg: "raw pydantic trace" }] }), {
+          status: 422,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+    await assert.rejects(
+      () => rawDetailClient.lookupOsintIp("8.8.8.8"),
+      (err) => err.status === 422 && err.detail === "HTTP 422"
+    );
 
     const pubRes = await agent
       .post("/console-api/osint/lookup")

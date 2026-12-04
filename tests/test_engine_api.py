@@ -546,3 +546,50 @@ def test_osint_endpoints_auth_validation_and_telemetry_enrichment(isolated_engin
     assert ov["live_lookup_enabled"] is False
     assert ov["attacker_count"] == 1
     assert ov["attackers"][0]["ip"] == "203.0.113.88"
+
+
+def test_validation_errors_return_fixed_friendly_messages_without_exception_leaks(
+    isolated_engine, monkeypatch
+):
+    client, _, _ = isolated_engine
+
+    # 1. Invalid IP on /api/osint/ip/{ip} returns fixed friendly string (never raw ValueError text)
+    bad_ip = client.get("/api/osint/ip/not-an-ip", headers=auth_headers())
+    assert bad_ip.status_code == 400
+    detail = bad_ip.json()["detail"]
+    assert detail == "Enter a valid IPv4 or IPv6 address."
+    assert "does not appear to be" not in detail
+
+    # 2. Malformed Pydantic input returns fixed 422 message (never raw validation traceback/object list)
+    bad_limit = client.get("/api/logs?limit=9999", headers=auth_headers())
+    assert bad_limit.status_code == 422
+    assert bad_limit.json()["detail"] == "Invalid request parameters. Check field types and value limits."
+
+    bad_triage = client.post(
+        "/api/triage",
+        headers=auth_headers(),
+        json={"limit": "not-an-int"},
+    )
+    assert bad_triage.status_code == 422
+    assert isinstance(bad_triage.json()["detail"], str)
+    assert "Input should be" not in bad_triage.json()["detail"]
+
+    # 3. Gemini exception text never leaks via /api/triage fallback status_message
+    import ai_triage
+    import google.genai
+
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-key-for-test")
+
+    class _BoomModels:
+        def generate_content(self, **_kwargs):
+            raise RuntimeError("INTERNAL_SECRET_DIAGNOSTIC_TEXT")
+
+    class _BoomClient:
+        def __init__(self, **_kwargs):
+            self.models = _BoomModels()
+
+    monkeypatch.setattr(google.genai, "Client", _BoomClient)
+    report, is_ai, status_msg = ai_triage.run_ai_triage([])
+    assert is_ai is False
+    assert "INTERNAL_SECRET_DIAGNOSTIC_TEXT" not in status_msg
+    assert "INTERNAL_SECRET_DIAGNOSTIC_TEXT" not in report

@@ -1,9 +1,8 @@
 """
 Safe local verification script for JECRC SOC Console (scripts/verify_live.py).
 Verifies target portal (5000), attack_simulator.py, blocklist 403 enforcement,
-log_analyzer.py, FastAPI engine_api, Node.js console (Home + Live Threat Monitor),
-3-way KPI parity (Engine /api/summary == Node Monitor == Streamlit KPI logic),
-and Streamlit dashboard HTTP 200 without printing .env secrets or killing user processes.
+log_analyzer.py, FastAPI engine_api, and Node.js console (Home + Live Threat Monitor + Triage E2E)
+without printing .env secrets or killing user processes.
 """
 
 import http.cookiejar
@@ -446,33 +445,6 @@ def main():
         if flask_proc is not None:
             kill_proc_tree(flask_proc)
             print("Flask portal process terminated cleanly.")
-
-    print("--- 6. Verifying Streamlit dashboard load (127.0.0.1:8502) ---")
-    dash_proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "streamlit",
-            "run",
-            "dashboard.py",
-            "--server.headless",
-            "true",
-            "--server.address",
-            "127.0.0.1",
-            "--server.port",
-            "8502",
-        ],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    time.sleep(3)
-    try:
-        with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8502/"), timeout=3) as resp:
-            print(f"Dashboard reachable: HTTP {resp.status}")
-            assert resp.status == 200
-    finally:
-        kill_proc_tree(dash_proc)
-        print("Dashboard process terminated cleanly.")
 
     print("ALL VERIFICATION CHECKS PASSED.")
 

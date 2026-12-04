@@ -30,10 +30,13 @@ from fastapi import (
     HTTPException,
     Path as ApiPath,
     Query,
+    Request,
     Response,
     Security,
     status,
 )
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
@@ -307,6 +310,26 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    _request: Request, _exc: RequestValidationError
+) -> JSONResponse:
+    """Returns a fixed, friendly 422 message instead of raw Pydantic/Python exception details."""
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "Invalid request parameters. Check field types and value limits."},
+    )
+
+
+@app.exception_handler(Exception)
+async def generic_exception_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    """Returns a fixed 500 message instead of raw Python exception text."""
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal engine error."},
+    )
 
 
 def _filter_flagged_events(
@@ -769,7 +792,7 @@ def get_osint_ip(
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid IP address: {exc}",
+            detail="Enter a valid IPv4 or IPv6 address.",
         ) from exc
     return OsintIpResponse(**report)
 
