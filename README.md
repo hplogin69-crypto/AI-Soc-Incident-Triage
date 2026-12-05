@@ -6,6 +6,25 @@ An educational Security Operations Center (SOC) lab built around an intentionall
 
 ---
 
+## 🖼️ Screenshots
+
+### Console Home
+![Overview dashboard showing portal health, critical threat posture, active defense count, and navigation cards for all SOC modules.](docs/screenshots/console-home.png)
+
+### Live Threat Monitor
+![Live SIEM telemetry workspace displaying request totals, MITRE ATT&CK attack breakdowns, distribution donut chart, and threat timeline.](docs/screenshots/live-monitor.png)
+
+### AI Incident Triage
+![Gemini AI triage workspace presenting a Critical severity badge, executive summary, and four collapsible analysis sections.](docs/screenshots/ai-triage.png)
+
+### Incidents & SOAR
+![Incident correlation console grouping attacker events into case cards with containment state, analyst notes, and expandable event timelines.](docs/screenshots/incidents.png)
+
+### OSINT Threat Intel & 3D Globe
+![OSINT Threat Intel workspace enriching simulator attacker IPs alongside a Plotly orthographic 3D threat globe centered on JECRC SOC Jaipur.](docs/screenshots/osint-globe.png)
+
+---
+
 ## 🏗️ System Architecture
 
 ```mermaid
