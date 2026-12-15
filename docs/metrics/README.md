@@ -1,6 +1,8 @@
 # Lab-Simulated Benchmark Metrics (`N = 5` Runs per Scenario)
 
+
 > **Note:** All measurements below are **lab-simulated** on localhost using isolated temporary log, blocklist, and incident files via `scripts/benchmark.py`.
+These are in-process benchmarks (Flask/FastAPI test clients) measuring the software pipeline's processing latency on a single Windows machine, N=5 per scenario. They exclude network transit, SIEM log ingestion, and human approval time (approval is simulated). Gemini latency depends on API load and rate limits.
 
 ## Test Environment
 - **OS:** Windows 11 (AMD64)
