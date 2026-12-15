@@ -1,6 +1,41 @@
-# 🛡️ JECRC SOC Console — AI-Driven Incident Triage, SOAR & OSINT Lab
+# 🛡️ AI-Soc-Incident-Triage (JECRC SOC Console)
 
-An educational Security Operations Center (SOC) lab built around an intentionally vulnerable **JECRC University Admission Portal** (`127.0.0.1:5000`), a localhost-only **FastAPI Security Engine** (`127.0.0.1:8000`), and an authenticated **Node.js / Express / EJS SOC Console** (`127.0.0.1:3000`).
+**AI-Soc-Incident-Triage** is a localhost-isolated, AI-assisted Security Operations Center (SOC) laboratory built around an intentionally vulnerable **JECRC University Admission Portal** (`127.0.0.1:5000`), a **FastAPI Security Engine** (`127.0.0.1:8000`), and an authenticated **Node.js / Express / EJS SOC Console** (`127.0.0.1:3000`). It captures live HTTP telemetry in JSON Lines format, detects SQLi, XSS, Brute Force, Probing, and Possible Account Compromise mapped to MITRE ATT&CK, correlates attacker sessions into stateful cases, runs Google Gemini triage with a deterministic offline fallback, and enforces human-approved IP quarantine (`HTTP 403`) backed by 56 automated tests.
+
+### Key Features
+- **Rule-Based SIEM Detection (`log_analyzer.py`):** Maps SQLi (`T1190`), XSS (`T1190`), Brute Force (`T1110`), Possible Account Compromise (`T1078`), and Recon (`T1595`) with zero false positives on benign look-alikes.
+- **Incident Correlation & Case Management (`incidents.py`):** Groups events per attacker IP (`>10 min` gap split) with deterministic IDs and atomic `logs/incidents.json` persistence.
+- **AI Triage + Offline Fallback (`ai_triage.py`, `report_generator.py`):** Gemini-powered Executive Summary and RCA with prompt-injection isolation, deterministic offline fallback, and 1-page PDF export.
+- **Human-Approved SOAR (`blocklist.py`):** Analyst-approved IP quarantine (`HTTP 403`) with strict IP validation and `127.0.0.1` self-lockout protection.
+- **NIST SP 800-61 Rev. 3 Playbooks & OSINT Globe (`playbooks_catalog.py`, `osint.py`):** 5-phase response checklists and a self-hosted Plotly 3D threat globe.
+
+### Lab-Simulated Metrics Summary (`N = 5` Runs)
+> All metrics below are **lab-simulated** via [`scripts/benchmark.py`](scripts/benchmark.py) ([full results](docs/metrics/README.md)).
+
+| Scenario | Flagged | Detect (ms) min/med/max | Offline Triage (ms) min/med/max | Gemini Triage (ms) min/med/max | Block Exec (ms) | Scenario Doc |
+|---|---:|---|---|---|---|---|
+| `--normal` | 0 | 7.48 / 7.76 / 20.61 | 2.95 / 3.12 / 3.45 | 2.53 / 2.67 / 2.98 *(0 events)* | N/A | [normal.md](docs/scenarios/normal.md) |
+| `--benign` | 0 | 7.75 / 8.45 / 10.56 | 2.72 / 3.02 / 3.22 | 2.55 / 2.64 / 2.98 *(0 events)* | N/A | [benign-lookalikes.md](docs/scenarios/benign-lookalikes.md) |
+| `--bruteforce` | 6 | 8.16 / 8.99 / 9.80 | 2.92 / 3.07 / 3.31 | 10036.27 / 17031.97 / 28286.26 | 6.02 / 6.99 / 7.31 | [brute-force-compromise.md](docs/scenarios/brute-force-compromise.md) |
+| `--sqli` | 3 | 8.22 / 9.11 / 12.61 | 2.95 / 3.25 / 4.06 | 14264.60 / 26564.43 / 119835.41 | 6.37 / 7.92 / 8.28 | [sqli.md](docs/scenarios/sqli.md) |
+| `--xss` | 4 | 10.16 / 10.37 / 11.37 | 3.02 / 3.29 / 4.38 | 13033.65 / 18405.41 / 44086.71 | 6.66 / 7.56 / 8.56 | [xss.md](docs/scenarios/xss.md) |
+| `--probe` | 5 | 8.10 / 8.85 / 9.81 | 2.50 / 3.14 / 3.39 | 10052.43 / 14313.48 / 28883.91 | 8.07 / 8.26 / 8.78 | [probing-recon.md](docs/scenarios/probing-recon.md) |
+
+### Safety, Limitations & Quick Run
+- **Safety & Guardrails:** [docs/SAFETY.md](docs/SAFETY.md) | **Limitations & Gaps:** [docs/LIMITATIONS.md](docs/LIMITATIONS.md)
+- **Run Demo:** `.\start_all.bat` (or `.\venv\Scripts\python.exe attack_simulator.py --all`)
+- **Run Tests (56 total):** `.\venv\Scripts\python.exe -m pytest -v` (40 Python) and `npm --prefix console test` (16 Node.js)
+
+### Detect -> Correlate -> Triage -> Approve -> Block Flow
+
+```mermaid
+flowchart LR
+    A["1. Collect (app.py -> live_server.log)"] --> B["2. Detect (log_analyzer.py / MITRE ATT&CK)"]
+    B --> C["3. Correlate (incidents.py / 10-min IP window)"]
+    C --> D["4. Triage (ai_triage.py: Gemini or Offline Fallback)"]
+    D --> E["5. Human Approval (Console /triage or /incidents + CSRF)"]
+    E --> F["6. Block (blocklist.py -> logs/blocked_ips.json -> HTTP 403)"]
+```
 
 *(Note: The legacy Streamlit dashboard snapshot remains preserved on the `streamlit-version` Git tag; the active UI runs exclusively on the Node.js SOC Console.)*
 
